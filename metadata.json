@@ -1,0 +1,6 @@
+{
+  "name": "CLYDE",
+  "description": "Personal ledger, credit card billing cycle tracker, savings goals & EMI planner, reminders, analytics, and QR payment stash.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,311 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || data[key] is number;
+    }
+
+    function isOptTimestamp(data, key) {
+      return !(key in data) || (data[key] is timestamp && data[key] <= request.time);
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isOptString(data, 'email', 160) &&
+        isOptString(data, 'photoUrl', 1000) &&
+        (!( 'theme' in data ) || data.theme in ['light', 'dark']) &&
+        isOptString(data, 'palette', 32) &&
+        isOptString(data, 'currency', 12) &&
+        isOptString(data, 'dailyReminderTime', 16) &&
+        isOptBool(data, 'autoMergeStatements') &&
+        (!( 'statementKeepCount' in data ) || (data.statementKeepCount is number && data.statementKeepCount >= 5 && data.statementKeepCount <= 500)) &&
+        isOptString(data, 'qrId', 32) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCustomer(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isOptString(data, 'phone', 40) &&
+        isOptString(data, 'photoUrl', 2000) &&
+        data.outstandingDue is number &&
+        isOptNumber(data, 'totalBilled') &&
+        isOptNumber(data, 'totalPaid') &&
+        isOptBool(data, 'pinned') &&
+        isOptBool(data, 'deleted') &&
+        isOptNumber(data, 'deletedAt') &&
+        data.accountType in ['standard', 'credit_card'] &&
+        (!( 'billingDay' in data ) || (data.billingDay is number && data.billingDay >= 1 && data.billingDay <= 31)) &&
+        isOptString(data, 'linkedSmsSender', 60) &&
+        isOptNumber(data, 'sortOrder') &&
+        isOptNumber(data, 'lastActivityAt') &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId == userId &&
+        data.customerId is string && isValidId(data.customerId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        data.type in ['due', 'payment'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000000 &&
+        isOptString(data, 'description', 500) &&
+        isOptString(data, 'tag', 60) &&
+        isOptString(data, 'customIcon', 60) &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 24 &&
+        isOptNumber(data, 'timestampMs') &&
+        isOptBool(data, 'edited') &&
+        isOptNumber(data, 'editedAt') &&
+        (!( 'auditHistory' in data ) || (data.auditHistory is list && data.auditHistory.size() <= 30)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidGoal(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        isOptNumber(data, 'targetAmount') &&
+        isOptNumber(data, 'savedAmount') &&
+        isOptString(data, 'frequency', 32) &&
+        isOptNumber(data, 'installmentAmount') &&
+        isOptString(data, 'notes', 800) &&
+        data.status in ['active', 'completed', 'cancelled'] &&
+        data.goalType in ['savings', 'deposit', 'emi'] &&
+        isOptBool(data, 'openEnded') &&
+        isOptNumber(data, 'principalAmount') &&
+        isOptNumber(data, 'interestRate') &&
+        isOptNumber(data, 'interestAmount') &&
+        isOptNumber(data, 'tenureMonths') &&
+        isOptString(data, 'linkedCustomerId', 128) &&
+        isOptString(data, 'linkedCustomerName', 100) &&
+        (!( 'emiDayOfMonth' in data ) || (data.emiDayOfMonth is number && data.emiDayOfMonth >= 1 && data.emiDayOfMonth <= 31)) &&
+        isOptString(data, 'emiAlertTime', 16) &&
+        (!( 'contributions' in data ) || (data.contributions is list && data.contributions.size() <= 200)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId == userId &&
+        data.reminderType in ['customer', 'emi'] &&
+        isOptString(data, 'customerId', 128) &&
+        isOptString(data, 'customerName', 100) &&
+        isOptString(data, 'goalId', 128) &&
+        isOptString(data, 'goalTitle', 100) &&
+        isOptString(data, 'notes', 500) &&
+        isOptString(data, 'dueDate', 32) &&
+        isOptString(data, 'alertTime', 16) &&
+        (!( 'emiDayOfMonth' in data ) || (data.emiDayOfMonth is number && data.emiDayOfMonth >= 1 && data.emiDayOfMonth <= 31)) &&
+        isOptNumber(data, 'installmentAmount') &&
+        data.active is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidTagConfig(data, userId) {
+      return data.userId == userId &&
+        (!( 'disabledDueTags' in data ) || (data.disabledDueTags is list && data.disabledDueTags.size() <= 50)) &&
+        (!( 'disabledPaymentTags' in data ) || (data.disabledPaymentTags is list && data.disabledPaymentTags.size() <= 50)) &&
+        (!( 'customTags' in data ) || (data.customTags is list && data.customTags.size() <= 100)) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidPaymentStash(data) {
+      return data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+        data.qrId is string && isValidId(data.qrId) &&
+        (!( 'mfsAccounts' in data ) || (data.mfsAccounts is list && data.mfsAccounts.size() <= 20)) &&
+        (!( 'bankAccounts' in data ) || (data.bankAccounts is list && data.bankAccounts.size() <= 20)) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidQrIndex(data) {
+      return data.ownerUid is string && isValidId(data.ownerUid) &&
+        data.qrId is string && isValidId(data.qrId) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    // --- USER SETTINGS (private, no list/delete) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'theme', 'palette', 'currency', 'dailyReminderTime', 'autoMergeStatements', 'statementKeepCount', 'qrId', 'createdAt', 'updatedAt']) &&
+        isValidUserSettings(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'theme', 'palette', 'currency', 'dailyReminderTime', 'autoMergeStatements', 'statementKeepCount', 'qrId', 'updatedAt']);
+      allow delete: if false;
+
+      // --- CUSTOMERS & CREDIT CARDS ---
+      match /customers/{customerId} {
+        allow get: if isValidId(customerId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(customerId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'name', 'outstandingDue', 'accountType', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'phone', 'photoUrl', 'outstandingDue', 'totalBilled', 'totalPaid', 'pinned', 'deleted', 'deletedAt', 'accountType', 'billingDay', 'linkedSmsSender', 'sortOrder', 'lastActivityAt', 'createdAt', 'updatedAt']) &&
+          isValidCustomer(incoming(), userId);
+        allow update: if isValidId(customerId) && isOwner(userId) &&
+          isValidCustomer(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'photoUrl', 'outstandingDue', 'totalBilled', 'totalPaid', 'pinned', 'deleted', 'deletedAt', 'accountType', 'billingDay', 'linkedSmsSender', 'sortOrder', 'lastActivityAt', 'updatedAt']);
+        allow delete: if isValidId(customerId) && isOwner(userId);
+      }
+
+      // --- TRANSACTIONS ---
+      match /transactions/{transactionId} {
+        allow get: if isValidId(transactionId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(transactionId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'type', 'amount', 'date', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'type', 'amount', 'description', 'tag', 'customIcon', 'date', 'timestampMs', 'edited', 'editedAt', 'auditHistory', 'createdAt', 'updatedAt']) &&
+          isValidTransaction(incoming(), userId);
+        allow update: if isValidId(transactionId) && isOwner(userId) &&
+          isValidTransaction(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().customerId == existing().customerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'type', 'amount', 'description', 'tag', 'customIcon', 'date', 'timestampMs', 'edited', 'editedAt', 'auditHistory', 'updatedAt']);
+        allow delete: if isValidId(transactionId) && isOwner(userId);
+      }
+
+      // --- ARCHIVED TRANSACTIONS ---
+      match /archived_transactions/{transactionId} {
+        allow get: if isValidId(transactionId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(transactionId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'customerId', 'customerName', 'type', 'amount', 'date', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'customerId', 'customerName', 'type', 'amount', 'description', 'tag', 'customIcon', 'date', 'timestampMs', 'edited', 'editedAt', 'auditHistory', 'createdAt', 'updatedAt']) &&
+          isValidTransaction(incoming(), userId);
+        allow update: if false;
+        allow delete: if isValidId(transactionId) && isOwner(userId);
+      }
+
+      // --- SAVING GOALS & EMI PLANS ---
+      match /goals/{goalId} {
+        allow get: if isValidId(goalId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(goalId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'title', 'status', 'goalType', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'targetAmount', 'savedAmount', 'frequency', 'installmentAmount', 'notes', 'status', 'goalType', 'openEnded', 'principalAmount', 'interestRate', 'interestAmount', 'tenureMonths', 'linkedCustomerId', 'linkedCustomerName', 'emiDayOfMonth', 'emiAlertTime', 'contributions', 'createdAt', 'updatedAt']) &&
+          isValidGoal(incoming(), userId);
+        allow update: if isValidId(goalId) && isOwner(userId) &&
+          isValidGoal(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetAmount', 'savedAmount', 'frequency', 'installmentAmount', 'notes', 'status', 'goalType', 'openEnded', 'principalAmount', 'interestRate', 'interestAmount', 'tenureMonths', 'linkedCustomerId', 'linkedCustomerName', 'emiDayOfMonth', 'emiAlertTime', 'contributions', 'updatedAt']);
+        allow delete: if isValidId(goalId) && isOwner(userId);
+      }
+
+      // --- REMINDERS ---
+      match /reminders/{reminderId} {
+        allow get: if isValidId(reminderId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(reminderId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'reminderType', 'active', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'reminderType', 'customerId', 'customerName', 'goalId', 'goalTitle', 'notes', 'dueDate', 'alertTime', 'emiDayOfMonth', 'installmentAmount', 'active', 'createdAt', 'updatedAt']) &&
+          isValidReminder(incoming(), userId);
+        allow update: if isValidId(reminderId) && isOwner(userId) &&
+          isValidReminder(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reminderType', 'customerId', 'customerName', 'goalId', 'goalTitle', 'notes', 'dueDate', 'alertTime', 'emiDayOfMonth', 'installmentAmount', 'active', 'updatedAt']);
+        allow delete: if isValidId(reminderId) && isOwner(userId);
+      }
+
+      // --- TAG CONFIG (fixed doc id: default) ---
+      match /tag_config/{configId} {
+        allow get: if isValidId(configId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(configId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId']) &&
+          incoming().keys().hasOnly(['userId', 'disabledDueTags', 'disabledPaymentTags', 'customTags', 'updatedAt']) &&
+          isValidTagConfig(incoming(), userId);
+        allow delete: if isValidId(configId) && isOwner(userId);
+      }
+
+      // --- PRIVATE PAYMENT STASH ---
+      match /payment_stash/{docId} {
+        allow get: if isValidId(docId) && isOwner(userId);
+        allow list: if false;
+        allow create, update: if isValidId(docId) && isOwner(userId) &&
+          incoming().ownerUid == userId &&
+          incoming().keys().hasAll(['ownerUid', 'ownerName', 'qrId']) &&
+          incoming().keys().hasOnly(['ownerUid', 'ownerName', 'qrId', 'mfsAccounts', 'bankAccounts', 'updatedAt']) &&
+          isValidPaymentStash(incoming());
+        allow delete: if isValidId(docId) && isOwner(userId);
+      }
+    }
+
+    // --- PUBLIC READ-ONLY PAYMENT STASH (get only, no enumeration) ---
+    match /payment_stashes/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if false;
+      allow create, update: if isValidId(userId) && isOwner(userId) &&
+        incoming().ownerUid == userId &&
+        incoming().keys().hasAll(['ownerUid', 'ownerName', 'qrId']) &&
+        incoming().keys().hasOnly(['ownerUid', 'ownerName', 'qrId', 'mfsAccounts', 'bankAccounts', 'updatedAt']) &&
+        isValidPaymentStash(incoming());
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // --- PUBLIC QR SHORT ID INDEX (get only, no enumeration) ---
+    match /payment_qr_ids/{qrId} {
+      allow get: if isValidId(qrId);
+      allow list: if false;
+      allow create: if isValidId(qrId) && isSignedIn() &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().qrId == qrId &&
+        incoming().keys().hasAll(['ownerUid', 'qrId']) &&
+        incoming().keys().hasOnly(['ownerUid', 'qrId', 'updatedAt']) &&
+        isValidQrIndex(incoming());
+      allow update: if isValidId(qrId) && isSignedIn() &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().qrId == qrId &&
+        incoming().keys().hasOnly(['ownerUid', 'qrId', 'updatedAt']) &&
+        isValidQrIndex(incoming());
+      allow delete: if isValidId(qrId) && isSignedIn() && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

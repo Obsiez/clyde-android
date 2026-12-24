@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Private owner profile and ledger settings stored per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "palette": { "type": "string" },
+        "currency": { "type": "string" },
+        "dailyReminderTime": { "type": "string" },
+        "autoMergeStatements": { "type": "boolean" },
+        "statementKeepCount": { "type": "number" },
+        "qrId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer ledger account or credit card cycle tracker.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "outstandingDue": { "type": "number" },
+        "totalBilled": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "pinned": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "number" },
+        "accountType": { "type": "string", "enum": ["standard", "credit_card"] },
+        "billingDay": { "type": "number" },
+        "linkedSmsSender": { "type": "string" },
+        "sortOrder": { "type": "number" },
+        "lastActivityAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "outstandingDue", "accountType", "createdAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Single due or payment transaction with optional audit history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "type": { "type": "string", "enum": ["due", "payment"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "tag": { "type": "string" },
+        "customIcon": { "type": "string" },
+        "date": { "type": "string" },
+        "timestampMs": { "type": "number" },
+        "edited": { "type": "boolean" },
+        "editedAt": { "type": "number" },
+        "auditHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "customerName", "type", "amount", "date", "createdAt"]
+    },
+    "SavingGoal": {
+      "title": "SavingGoal",
+      "description": "Savings reserve, deposit, open-ended piggy bank, or EMI loan plan.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "targetAmount": { "type": "number" },
+        "savedAmount": { "type": "number" },
+        "frequency": { "type": "string" },
+        "installmentAmount": { "type": "number" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "completed", "cancelled"] },
+        "goalType": { "type": "string", "enum": ["savings", "deposit", "emi"] },
+        "openEnded": { "type": "boolean" },
+        "principalAmount": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "interestAmount": { "type": "number" },
+        "tenureMonths": { "type": "number" },
+        "linkedCustomerId": { "type": "string" },
+        "linkedCustomerName": { "type": "string" },
+        "emiDayOfMonth": { "type": "number" },
+        "emiAlertTime": { "type": "string" },
+        "contributions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "status", "goalType", "createdAt"]
+    },
+    "ReminderItem": {
+      "title": "ReminderItem",
+      "description": "Scheduled customer follow-up or monthly EMI reminder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reminderType": { "type": "string", "enum": ["customer", "emi"] },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "goalId": { "type": "string" },
+        "goalTitle": { "type": "string" },
+        "notes": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "alertTime": { "type": "string" },
+        "emiDayOfMonth": { "type": "number" },
+        "installmentAmount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reminderType", "active", "createdAt"]
+    },
+    "TagConfig": {
+      "title": "TagConfig",
+      "description": "Custom and hidden tag definitions per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "disabledDueTags": { "type": "array" },
+        "disabledPaymentTags": { "type": "array" },
+        "customTags": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId"]
+    },
+    "PaymentStashProfile": {
+      "title": "PaymentStashProfile",
+      "description": "Owner MFS and bank account details for QR sharing.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "qrId": { "type": "string" },
+        "mfsAccounts": { "type": "array" },
+        "bankAccounts": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerName", "qrId"]
+    },
+    "PaymentQrIndex": {
+      "title": "PaymentQrIndex",
+      "description": "Public lookup mapping short QR ID to owner UID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "qrId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "qrId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserSettings" },
+      "description": "Private user settings document."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "Customer" },
+      "description": "User's customers and credit card accounts."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "LedgerTransaction" },
+      "description": "Live ledger transactions."
+    },
+    "/users/{userId}/archived_transactions/{transactionId}": {
+      "schema": { "$ref": "LedgerTransaction" },
+      "description": "Archived merged statement entries."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "SavingGoal" },
+      "description": "Savings goals, deposits, piggy banks, and EMI plans."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "ReminderItem" },
+      "description": "Customer and EMI reminders."
+    },
+    "/users/{userId}/tag_config/{configId}": {
+      "schema": { "$ref": "TagConfig" },
+      "description": "User tag customization config (doc id: default)."
+    },
+    "/users/{userId}/payment_stash/{docId}": {
+      "schema": { "$ref": "PaymentStashProfile" },
+      "description": "Private copy of user's payment stash (doc id: profile)."
+    },
+    "/payment_stashes/{userId}": {
+      "schema": { "$ref": "PaymentStashProfile" },
+      "description": "Publicly readable (get only, no list) payment stash for QR sharing."
+    },
+    "/payment_qr_ids/{qrId}": {
+      "schema": { "$ref": "PaymentQrIndex" },
+      "description": "Publicly readable (get only, no list) short QR ID lookup index."
+    }
+  }
+}
