@@ -217,12 +217,10 @@ data class AppPreferences(
     val darkMode: Boolean = false,
     val paletteKey: String = "monolith", // monolith, obsidian, oled, espresso, forest, midnight
     val themeIntensity: Float = 0.85f,
-    val fontPairing: String = "studio", // studio (Outfit/Inter) | classic (PlusJakarta/Inter)
-    val monoNumbers: Boolean = false,
+    val fontPairing: String = "studio", // studio (Bricolage) | classic (Outfit)
     val language: String = "en", // en | bn
     val numberLocale: String = "en-US", // en-IN, en-US, en-GB, de-DE
     val currencyCode: String = "USD", // BDT, USD, EUR, GBP, INR, JPY, CAD, AUD
-    val showWatermark: Boolean = true,
     val transparentPopups: Boolean = false,
     val showUpcomingReminders: Boolean = true,
     val showTagChart: Boolean = true,
@@ -233,10 +231,14 @@ data class AppPreferences(
     val swipeGestures: Boolean = true,
     val reducedMotion: Boolean = false,
     val customKeypad: Boolean = true,
-    val phoneticSearch: Boolean = true,
     val autoMergeStatements: Boolean = false,
     val statementKeepCount: Int = 50,
-    val dailyReminderTime: String = "21:00"
+    val dailyReminderTime: String = "21:00",
+    val dailyReminderEnabled: Boolean = false,
+    val dailyReminderHour: Int = 21,
+    val dailyReminderMinute: Int = 0,
+    val biometricEnabled: Boolean = false,
+    val dashboardOrder: String = "daily_pulse,insights,tag_intelligence,priority_receivables,today"
 )
 
 sealed interface UiState<out T> {

@@ -219,6 +219,7 @@ class LocalGuestLedger {
             if (c.id != id) c else c.copy(
                 name = updates["name"] as? String ?: c.name,
                 phone = updates["phone"] as? String ?: c.phone,
+                photoUrl = if (updates.containsKey("photoUrl")) (updates["photoUrl"] as? String ?: "") else c.photoUrl,
                 pinned = updates["pinned"] as? Boolean ?: c.pinned,
                 deleted = updates["deleted"] as? Boolean ?: c.deleted,
                 deletedAt = (updates["deletedAt"] as? Number)?.toLong() ?: c.deletedAt,
@@ -284,6 +285,19 @@ class LocalGuestLedger {
         }
     }
 
+    fun restoreTransaction(tx: LedgerTransaction) {
+        if (_transactions.value.any { it.id == tx.id }) return
+        _transactions.value = (listOf(tx) + _transactions.value).sortedByDescending { it.timestampMs }
+        val deltaDue = if (tx.type == "due") tx.amount else -tx.amount
+        _customers.value = _customers.value.map {
+            if (it.id != tx.customerId) it else it.copy(
+                outstandingDue = it.outstandingDue + deltaDue,
+                totalBilled = it.totalBilled + (if (tx.type == "due") tx.amount else 0.0),
+                totalPaid = it.totalPaid + (if (tx.type == "payment") tx.amount else 0.0)
+            )
+        }
+    }
+
     fun archiveOld(customerTxs: List<LedgerTransaction>, keepCount: Int): Int {
         val sorted = customerTxs.sortedByDescending { it.timestampMs }
         if (sorted.size <= keepCount) return 0
@@ -326,6 +340,11 @@ class LocalGuestLedger {
         _goals.value = _goals.value.filterNot { it.id == goalId }
     }
 
+    fun restoreGoal(goal: SavingGoal) {
+        if (_goals.value.any { it.id == goal.id }) return
+        _goals.value = _goals.value + goal
+    }
+
     fun addReminder(
         reminderType: String, customerId: String, customerName: String, goalId: String,
         goalTitle: String, notes: String, dueDate: String, alertTime: String,
@@ -345,6 +364,11 @@ class LocalGuestLedger {
 
     fun deleteReminder(id: String) {
         _reminders.value = _reminders.value.filterNot { it.id == id }
+    }
+
+    fun restoreReminder(item: ReminderItem) {
+        if (_reminders.value.any { it.id == item.id }) return
+        _reminders.value = _reminders.value + item
     }
 
     fun saveTags(disabledDue: List<String>, disabledPay: List<String>, customTags: List<CustomTagDef>) {

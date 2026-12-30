@@ -2,31 +2,55 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.ShowChart
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppPreferences
 import com.example.data.Customer
 import com.example.data.LedgerTransaction
-import com.example.ui.components.*
+import com.example.ui.components.CapsuleBarChart
+import com.example.ui.components.ClydeCard
+import com.example.ui.components.ClydeCircleButton
+import com.example.ui.components.DualSplineTrendChart
+import com.example.ui.components.HeroAmountText
+import com.example.ui.components.MoneyText
+import com.example.ui.components.MonthlyChartPoint
+import com.example.ui.components.NeuProgressBar
+import com.example.ui.components.NeuSegmentedToggle
+import com.example.ui.icons.SolarIcons
 import com.example.ui.theme.LocalClydeColors
-import com.example.util.*
+import com.example.ui.theme.neuInset
+import com.example.ui.theme.styledCurrencyAnnotated
+import com.example.util.formatCompactMoney
+import com.example.util.formatMoney
+import com.example.util.fullMonthLabel
+import com.example.util.lastNMonthKeys
+import com.example.util.monthKeyFromIso
 
 @Composable
 fun AnalyticsScreen(
@@ -50,7 +74,7 @@ fun AnalyticsScreen(
         }
     }
     var selectedIdx by remember { mutableIntStateOf(months.lastIndex) }
-    var chartMode by remember { mutableStateOf("bars") } // "bars" | "trend"
+    var chartMode by remember { mutableStateOf("bars") }
     val activeMonth = points.getOrNull(selectedIdx) ?: points.last()
 
     val totalCashIn = remember(transactions) { transactions.filter { it.isPayment }.sumOf { it.amount } }
@@ -66,86 +90,69 @@ fun AnalyticsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 60.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                ClydeCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                ClydeCircleButton(SolarIcons.ArrowLeft, "Back", onBack)
                 Column {
-                    Text("Analytics", style = MaterialTheme.typography.headlineLarge)
-                    Text(fullMonthLabel(activeMonth.monthKey), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        // KPI Summary Row
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 24.dp, contentPadding = 14.dp) {
-                    Text("Collected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(4.dp))
+                    Text("Statistics", style = MaterialTheme.typography.headlineLarge)
                     Text(
-                        formatCompactMoney(activeMonth.payments, prefs.currencyCode),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ext.positive,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 24.dp, contentPadding = 14.dp) {
-                    Text("Dues Added", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        formatCompactMoney(activeMonth.dues, prefs.currencyCode),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ext.accent,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 24.dp, contentPadding = 14.dp) {
-                    Text("Entries", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "${activeMonth.count}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        "${fullMonthLabel(activeMonth.monthKey)} · ${activeMonth.count} entries",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
 
-        // 6-Month Chart Card (Aave_iOS_56 capsule bars or smooth spline curves)
+        // Spacious 2-card KPI pair (instead of cramming 3 tiny boxes!)
         item {
-            ClydeCard(cornerRadius = 30.dp, contentPadding = 20.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("6-Month Flow", style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        modifier = Modifier.clip(CircleShape).background(ext.mutedPill).padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        listOf("bars" to Icons.Rounded.BarChart, "trend" to Icons.Rounded.ShowChart).forEach { (key, icon) ->
-                            val selected = chartMode == key
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                                    .clickable { chartMode = key }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(icon, key, tint = if (selected) ext.accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 28.dp, contentPadding = 20.dp) {
+                    Text("COLLECTED", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    HeroAmountText(
+                        amount = activeMonth.payments,
+                        currencyCode = prefs.currencyCode,
+                        localeKey = prefs.numberLocale,
+                        fontSize = 23.sp,
+                        color = ext.positive
+                    )
                 }
+                ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 28.dp, contentPadding = 20.dp) {
+                    Text("DUES ADDED", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    HeroAmountText(
+                        amount = activeMonth.dues,
+                        currencyCode = prefs.currencyCode,
+                        localeKey = prefs.numberLocale,
+                        fontSize = 23.sp,
+                        color = ext.accent
+                    )
+                }
+            }
+        }
+
+        // 6-Month Glowing Vertical Tubes / Trend Card
+        item {
+            ClydeCard(cornerRadius = 32.dp, contentPadding = 24.dp) {
+                Text("6-Month Flow", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(16.dp))
+                NeuSegmentedToggle(
+                    options = listOf("bars" to "Tubes", "trend" to "Trend"),
+                    selectedKey = chartMode,
+                    onSelect = { chartMode = it }
+                )
+                Spacer(Modifier.height(22.dp))
                 if (chartMode == "bars") {
                     CapsuleBarChart(points, prefs.currencyCode, selectedIdx, { selectedIdx = it })
                 } else {
@@ -154,64 +161,111 @@ fun AnalyticsScreen(
             }
         }
 
-        // Proportional Cash vs Credit Split
+        // Recessed Cash vs Credit Split
         item {
-            ClydeCard(cornerRadius = 26.dp, contentPadding = 18.dp) {
+            ClydeCard(cornerRadius = 30.dp, contentPadding = 22.dp) {
                 Text("Cash vs. Credit Split", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 val cashRatio = (totalCashIn / splitTotal).toFloat().coerceIn(0f, 1f)
-                Row(modifier = Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(ext.accentSoft)) {
-                    Box(Modifier.fillMaxHeight().weight(cashRatio.coerceAtLeast(0.01f)).background(ext.positive))
-                    Box(Modifier.fillMaxHeight().weight((1f - cashRatio).coerceAtLeast(0.01f)).background(ext.accent))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .neuInset(cornerRadius = 8.dp, offset = 2.dp, blur = 4.dp, isCircle = true)
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .weight(cashRatio.coerceAtLeast(0.02f))
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(ext.positive.copy(alpha = 0.78f), ext.positive)))
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .weight((1f - cashRatio).coerceAtLeast(0.02f))
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(ext.accent, ext.accentDeep)))
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Received ${(cashRatio * 100).toInt()}% · ${formatCompactMoney(totalCashIn, prefs.currencyCode)}", style = MaterialTheme.typography.labelMedium, color = ext.positive)
-                    Text("Credit ${((1f - cashRatio) * 100).toInt()}% · ${formatCompactMoney(totalCreditOut, prefs.currencyCode)}", style = MaterialTheme.typography.labelMedium, color = ext.accent)
+                    Text(
+                        text = styledCurrencyAnnotated(
+                            text = "Received ${(cashRatio * 100).toInt()}% · ${formatCompactMoney(totalCashIn, prefs.currencyCode)}",
+                            baseFamily = MaterialTheme.typography.labelMedium.fontFamily!!,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.positive
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = styledCurrencyAnnotated(
+                            text = "Credit ${((1f - cashRatio) * 100).toInt()}% · ${formatCompactMoney(totalCreditOut, prefs.currencyCode)}",
+                            baseFamily = MaterialTheme.typography.labelMedium.fontFamily!!,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.accent
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
 
-        // Top Paying Leaderboard
-        item {
-            Text("Top Paying Accounts", style = MaterialTheme.typography.titleLarge)
-        }
+        item { Text("Top Paying Accounts", style = MaterialTheme.typography.headlineMedium) }
         if (topPaying.isEmpty()) {
             item { Text("No payments recorded yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
             val maxPaid = topPaying.maxOf { it.totalPaid }.coerceAtLeast(1.0)
             items(topPaying, key = { "pay_${it.id}" }) { c ->
-                ClydeCard(cornerRadius = 20.dp, contentPadding = 14.dp) {
+                ClydeCard(cornerRadius = 26.dp, contentPadding = 18.dp) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(c.name, style = MaterialTheme.typography.titleMedium)
-                        Text(formatMoney(c.totalPaid, prefs.currencyCode, prefs.numberLocale), style = MaterialTheme.typography.titleMedium, color = ext.positive, fontWeight = FontWeight.Bold)
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        MoneyText(
+                            text = formatMoney(c.totalPaid, prefs.currencyCode, prefs.numberLocale),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.positive
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(ext.mutedPill)) {
-                        Box(Modifier.fillMaxWidth((c.totalPaid / maxPaid).toFloat()).fillMaxHeight().clip(CircleShape).background(ext.positive))
-                    }
+                    Spacer(Modifier.height(12.dp))
+                    NeuProgressBar(
+                        progress = (c.totalPaid / maxPaid).toFloat(),
+                        colorStart = ext.positive.copy(alpha = 0.72f),
+                        colorEnd = ext.positive,
+                        height = 8.dp
+                    )
                 }
             }
         }
 
-        // Top Owing Leaderboard
-        item {
-            Text("Top Outstanding Balances", style = MaterialTheme.typography.titleLarge)
-        }
+        item { Text("Top Outstanding", style = MaterialTheme.typography.headlineMedium) }
         if (topOwing.isEmpty()) {
             item { Text("All accounts are settled!", style = MaterialTheme.typography.bodyMedium, color = ext.positive) }
         } else {
             val maxDue = topOwing.maxOf { it.outstandingDue }.coerceAtLeast(1.0)
             items(topOwing, key = { "due_${it.id}" }) { c ->
-                ClydeCard(cornerRadius = 20.dp, contentPadding = 14.dp) {
+                ClydeCard(cornerRadius = 26.dp, contentPadding = 18.dp) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(c.name, style = MaterialTheme.typography.titleMedium)
-                        Text(formatMoney(c.outstandingDue, prefs.currencyCode, prefs.numberLocale), style = MaterialTheme.typography.titleMedium, color = ext.danger, fontWeight = FontWeight.Bold)
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        MoneyText(
+                            text = formatMoney(c.outstandingDue, prefs.currencyCode, prefs.numberLocale),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.danger
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(ext.mutedPill)) {
-                        Box(Modifier.fillMaxWidth((c.outstandingDue / maxDue).toFloat()).fillMaxHeight().clip(CircleShape).background(ext.accent))
-                    }
+                    Spacer(Modifier.height(12.dp))
+                    NeuProgressBar(
+                        progress = (c.outstandingDue / maxDue).toFloat(),
+                        colorStart = ext.accent,
+                        colorEnd = ext.accentDeep,
+                        height = 8.dp
+                    )
                 }
             }
         }

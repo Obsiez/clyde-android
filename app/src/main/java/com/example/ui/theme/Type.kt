@@ -1,12 +1,32 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.example.R
+
+val BricolageGrotesqueFamily = FontFamily(
+    Font(R.font.bricolage_grotesque, FontWeight.Normal),
+    Font(R.font.bricolage_grotesque, FontWeight.Medium),
+    Font(R.font.bricolage_grotesque, FontWeight.SemiBold),
+    Font(R.font.bricolage_grotesque, FontWeight.Bold)
+)
+
+val HindSiliguriFamily = FontFamily(
+    Font(R.font.hind_siliguri, FontWeight.Normal),
+    Font(R.font.hind_siliguri, FontWeight.Medium),
+    Font(R.font.hind_siliguri_semibold, FontWeight.SemiBold),
+    Font(R.font.hind_siliguri_bold, FontWeight.Bold)
+)
 
 val OutfitFamily = FontFamily(
     Font(R.font.outfit, FontWeight.Normal),
@@ -35,8 +55,46 @@ val JetBrainsMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+fun displayFontForPairing(fontPairing: String): FontFamily =
+    if (fontPairing == "classic") OutfitFamily else BricolageGrotesqueFamily
+
+/**
+ * Renders text while routing ONLY the BDT taka symbol ('৳') through Hind Siliguri
+ * for crisp glyph alignment and visual balance.
+ */
+fun styledCurrencyAnnotated(
+    text: String,
+    baseFamily: FontFamily,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    color: Color,
+    letterSpacing: TextUnit = TextUnit.Unspecified
+): AnnotatedString = buildAnnotatedString {
+    val baseStyle = SpanStyle(
+        fontFamily = baseFamily,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        color = color,
+        letterSpacing = letterSpacing
+    )
+    val takaStyle = SpanStyle(
+        fontFamily = HindSiliguriFamily,
+        fontSize = fontSize * 0.98f,
+        fontWeight = fontWeight,
+        color = color,
+        letterSpacing = 0.sp
+    )
+    text.forEach { ch ->
+        if (ch == '৳') {
+            withStyle(takaStyle) { append(ch) }
+        } else {
+            withStyle(baseStyle) { append(ch) }
+        }
+    }
+}
+
 fun buildClydeTypography(fontPairing: String): Typography {
-    val display = if (fontPairing == "classic") PlusJakartaFamily else OutfitFamily
+    val display = displayFontForPairing(fontPairing)
     val body = InterFamily
     return Typography(
         displayLarge = TextStyle(
@@ -44,7 +102,7 @@ fun buildClydeTypography(fontPairing: String): Typography {
             fontWeight = FontWeight.Bold,
             fontSize = 48.sp,
             lineHeight = 52.sp,
-            letterSpacing = (-1.5).sp
+            letterSpacing = (-1.6).sp
         ),
         displayMedium = TextStyle(
             fontFamily = display,
@@ -56,15 +114,15 @@ fun buildClydeTypography(fontPairing: String): Typography {
         headlineLarge = TextStyle(
             fontFamily = display,
             fontWeight = FontWeight.Bold,
-            fontSize = 26.sp,
-            lineHeight = 32.sp,
-            letterSpacing = (-0.5).sp
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            letterSpacing = (-0.6).sp
         ),
         headlineMedium = TextStyle(
             fontFamily = display,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 20.sp,
-            lineHeight = 26.sp,
+            fontSize = 21.sp,
+            lineHeight = 27.sp,
             letterSpacing = (-0.3).sp
         ),
         titleLarge = TextStyle(
@@ -75,8 +133,8 @@ fun buildClydeTypography(fontPairing: String): Typography {
             letterSpacing = (-0.2).sp
         ),
         titleMedium = TextStyle(
-            fontFamily = body,
-            fontWeight = FontWeight.SemiBold,
+            fontFamily = display,
+            fontWeight = FontWeight.Medium,
             fontSize = 15.sp,
             lineHeight = 20.sp
         ),
@@ -90,13 +148,14 @@ fun buildClydeTypography(fontPairing: String): Typography {
             fontFamily = body,
             fontWeight = FontWeight.Normal,
             fontSize = 13.sp,
-            lineHeight = 18.sp
+            lineHeight = 19.sp
         ),
         labelLarge = TextStyle(
             fontFamily = display,
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
-            lineHeight = 20.sp
+            lineHeight = 20.sp,
+            letterSpacing = (-0.1).sp
         ),
         labelMedium = TextStyle(
             fontFamily = body,

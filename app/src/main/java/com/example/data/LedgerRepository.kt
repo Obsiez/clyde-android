@@ -642,6 +642,129 @@ class LedgerRepository(
         }
     }
 
+    suspend fun restoreTransaction(tx: LedgerTransaction): Result<Unit> {
+        var path = "users/unknown/transactions/${tx.id}"
+        return try {
+            val uid = requireUserId()
+            val txRef = userDoc(uid).collection("transactions").document(tx.id)
+            val custRef = userDoc(uid).collection("customers").document(tx.customerId)
+            path = txRef.path
+            val deltaDue = if (tx.type == "due") tx.amount else -tx.amount
+            val deltaBilled = if (tx.type == "due") tx.amount else 0.0
+            val deltaPaid = if (tx.type == "payment") tx.amount else 0.0
+            val batch = db.batch()
+            batch.set(
+                txRef,
+                mapOf(
+                    "userId" to uid,
+                    "customerId" to tx.customerId,
+                    "customerName" to tx.customerName,
+                    "type" to tx.type,
+                    "amount" to tx.amount,
+                    "description" to tx.description,
+                    "tag" to tx.tag,
+                    "customIcon" to tx.customIcon,
+                    "date" to tx.date,
+                    "timestampMs" to tx.timestampMs,
+                    "edited" to tx.edited,
+                    "editedAt" to tx.editedAt,
+                    "auditHistory" to tx.auditHistory,
+                    "createdAt" to (tx.createdAt ?: FieldValue.serverTimestamp()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                custRef,
+                mapOf(
+                    "outstandingDue" to FieldValue.increment(deltaDue),
+                    "totalBilled" to FieldValue.increment(deltaBilled),
+                    "totalPaid" to FieldValue.increment(deltaPaid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun restoreGoal(goal: SavingGoal): Result<Unit> {
+        var path = "users/unknown/goals/${goal.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("goals").document(goal.id)
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "title" to goal.title,
+                    "targetAmount" to goal.targetAmount,
+                    "savedAmount" to goal.savedAmount,
+                    "frequency" to goal.frequency,
+                    "installmentAmount" to goal.installmentAmount,
+                    "notes" to goal.notes,
+                    "status" to goal.status,
+                    "goalType" to goal.goalType,
+                    "openEnded" to goal.openEnded,
+                    "principalAmount" to goal.principalAmount,
+                    "interestRate" to goal.interestRate,
+                    "interestAmount" to goal.interestAmount,
+                    "tenureMonths" to goal.tenureMonths,
+                    "linkedCustomerId" to goal.linkedCustomerId,
+                    "linkedCustomerName" to goal.linkedCustomerName,
+                    "emiDayOfMonth" to goal.emiDayOfMonth,
+                    "emiAlertTime" to goal.emiAlertTime,
+                    "contributions" to goal.contributions,
+                    "createdAt" to (goal.createdAt ?: FieldValue.serverTimestamp()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun restoreReminder(item: ReminderItem): Result<Unit> {
+        var path = "users/unknown/reminders/${item.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("reminders").document(item.id)
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "reminderType" to item.reminderType,
+                    "customerId" to item.customerId,
+                    "customerName" to item.customerName,
+                    "goalId" to item.goalId,
+                    "goalTitle" to item.goalTitle,
+                    "notes" to item.notes,
+                    "dueDate" to item.dueDate,
+                    "alertTime" to item.alertTime,
+                    "emiDayOfMonth" to item.emiDayOfMonth,
+                    "installmentAmount" to item.installmentAmount,
+                    "active" to item.active,
+                    "createdAt" to (item.createdAt ?: FieldValue.serverTimestamp()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Tag Config ---
 
     suspend fun saveTagConfig(

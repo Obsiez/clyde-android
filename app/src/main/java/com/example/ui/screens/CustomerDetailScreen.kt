@@ -3,20 +3,50 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.size
+import coil.compose.AsyncImage
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,10 +55,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.*
-import com.example.ui.components.*
+import com.example.data.AppPreferences
+import com.example.data.CustomTagDef
+import com.example.data.Customer
+import com.example.data.LedgerTransaction
+import com.example.data.PaymentStashProfile
+import com.example.data.mapToAuditSnapshot
+import com.example.data.mapToBankAccount
+import com.example.data.mapToMfsAccount
+import com.example.ui.components.ClydeCard
+import com.example.ui.components.ClydeCircleButton
+import com.example.ui.components.ClydeEmptyState
+import com.example.ui.components.ClydePillButton
+import com.example.ui.components.HeroAmountText
+import com.example.ui.components.MoneyText
+import com.example.ui.components.PhotoCropDialog
+import com.example.ui.icons.SolarIcons
 import com.example.ui.theme.LocalClydeColors
-import com.example.util.*
+import com.example.ui.theme.neuInset
+import com.example.ui.theme.neuRaised
+import com.example.util.ContactPickerHelper
+import com.example.util.ReceiptGenerator
+import com.example.util.creditCardCycleRange
+import com.example.util.formatCompactMoney
+import com.example.util.formatDateTimeMs
+import com.example.util.formatMoney
+import com.example.util.todayIsoDate
 
 @Composable
 fun CustomerDetailScreen(
@@ -37,6 +89,7 @@ fun CustomerDetailScreen(
     transactions: List<LedgerTransaction>,
     archivedTransactions: List<LedgerTransaction>,
     paymentStash: PaymentStashProfile?,
+    customTags: List<CustomTagDef> = emptyList(),
     onBack: () -> Unit,
     onTogglePin: () -> Unit,
     onUpdateCustomer: (Map<String, Any>) -> Unit,
@@ -61,9 +114,10 @@ fun CustomerDetailScreen(
         listOf("All") + accountTxs.map { it.tag.ifBlank { "General" } }.distinct()
     }
     var selectedTag by remember { mutableStateOf("All") }
-    var visibleCount by remember { mutableIntStateOf(5) }
+    var visibleCount by remember { mutableIntStateOf(6) }
     var showTotalsExpanded by remember { mutableStateOf(false) }
     var showComposer by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showEditInfo by remember { mutableStateOf(false) }
     var showArchiveModal by remember { mutableStateOf(false) }
     var snapshotTx by remember { mutableStateOf<LedgerTransaction?>(null) }
@@ -85,116 +139,199 @@ fun CustomerDetailScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 60.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // Header
+        // Airy Header — Back left, Edit + More menu right (no crammed 4-button row!)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ClydeCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ClydeCircleButton(Icons.Rounded.Edit, "Edit account", { showEditInfo = true })
-                    ClydeCircleButton(
-                        Icons.Rounded.PushPin,
-                        "Pin",
-                        onTogglePin,
-                        tint = if (customer.pinned) ext.accent else MaterialTheme.colorScheme.onSurface
-                    )
-                    ClydeCircleButton(Icons.Rounded.Share, "Share Receipt", {
-                        val bmp = ReceiptGenerator.generateReceiptBitmap(
-                            customer = customer,
-                            transactions = accountTxs,
-                            currencyCode = prefs.currencyCode,
-                            localeKey = prefs.numberLocale,
-                            showWatermark = prefs.showWatermark,
-                            darkTheme = prefs.darkMode
-                        )
-                        ReceiptGenerator.shareBitmap(context, bmp, "clyde_${customer.id.take(8)}")
-                    })
-                    ClydeCircleButton(Icons.Rounded.Inventory2, "Archive Statements", { showArchiveModal = true })
-                }
-            }
-        }
-
-        // Balance Hero Card
-        item {
-            ClydeCard(cornerRadius = 30.dp, contentPadding = 22.dp, onClick = { showTotalsExpanded = !showTotalsExpanded }) {
-                Text(customer.name, style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    if (customer.isCreditCard) "Credit Card · Billing Day ${customer.billingDay}" else customer.phone.ifBlank { "No phone number" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(14.dp))
-                HeroAmountText(
-                    amount = customer.outstandingDue,
-                    currencyCode = prefs.currencyCode,
-                    localeKey = prefs.numberLocale,
-                    fontSize = 38.sp,
-                    color = if (customer.outstandingDue > 0.01) ext.danger else ext.positive
-                )
-                Text(
-                    text = if (showTotalsExpanded) "Hide lifetime totals ▲" else "Tap for lifetime totals ▼",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.accent
-                )
-                if (showTotalsExpanded) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("Total Billed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatMoney(customer.totalBilled, prefs.currencyCode, prefs.numberLocale), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("Total Paid", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatMoney(customer.totalPaid, prefs.currencyCode, prefs.numberLocale), style = MaterialTheme.typography.titleMedium, color = ext.positive, fontWeight = FontWeight.Bold)
+                ClydeCircleButton(SolarIcons.ArrowLeft, "Back", onBack)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ClydeCircleButton(SolarIcons.Edit, "Edit account", { showEditInfo = true })
+                    Box {
+                        ClydeCircleButton(SolarIcons.MoreVertical, "More options", { showMoreMenu = true })
+                        DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (customer.pinned) "Unpin Account" else "Pin to Top") },
+                                onClick = { showMoreMenu = false; onTogglePin() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share Receipt") },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val bmp = ReceiptGenerator.generateReceiptBitmap(
+                                        customer = customer,
+                                        transactions = accountTxs,
+                                        currencyCode = prefs.currencyCode,
+                                        localeKey = prefs.numberLocale,
+                                        darkTheme = prefs.darkMode
+                                    )
+                                    ReceiptGenerator.shareBitmap(context, bmp, "clyde_${customer.id.take(8)}")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Download Receipt") },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val bmp = ReceiptGenerator.generateReceiptBitmap(
+                                        customer = customer,
+                                        transactions = accountTxs,
+                                        currencyCode = prefs.currencyCode,
+                                        localeKey = prefs.numberLocale,
+                                        darkTheme = prefs.darkMode
+                                    )
+                                    val saved = ReceiptGenerator.saveReceiptToGallery(
+                                        context,
+                                        bmp,
+                                        "clyde_receipt_${customer.id.take(6)}_${System.currentTimeMillis()}"
+                                    )
+                                    onNotify(if (saved) "Receipt saved to Pictures/CLYDE" else "Could not save receipt")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Archive Old Statements") },
+                                onClick = { showMoreMenu = false; showArchiveModal = true }
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClydePillButton("Add Entry", onClick = onOpenQuickEntry, leadingIcon = Icons.Rounded.Add, modifier = Modifier.weight(1f))
-                    ClydePillButton("Remind", onClick = { showComposer = !showComposer }, secondary = true, leadingIcon = Icons.Rounded.Sms, modifier = Modifier.weight(1f))
+            }
+        }
+
+        // Balance Hero Card with generous spacing
+        item {
+            ClydeCard(cornerRadius = 34.dp, contentPadding = 26.dp, onClick = { showTotalsExpanded = !showTotalsExpanded }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .neuInset(offset = 2.5.dp, blur = 5.dp, isCircle = true),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (customer.photoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = customer.photoUrl,
+                                contentDescription = customer.name,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else if (customer.isCreditCard) {
+                            Icon(SolarIcons.Card, contentDescription = null, tint = ext.accent, modifier = Modifier.size(26.dp))
+                        } else {
+                            Text(
+                                text = customer.name.take(2).uppercase(),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = ext.accent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(customer.name, style = MaterialTheme.typography.headlineMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (customer.isCreditCard) "Credit Card · Billing Day ${customer.billingDay}" else customer.phone.ifBlank { "Standard Account" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    HeroAmountText(
+                        amount = customer.outstandingDue,
+                        currencyCode = prefs.currencyCode,
+                        localeKey = prefs.numberLocale,
+                        fontSize = 40.sp,
+                        color = if (customer.outstandingDue > 0.01) ext.danger else ext.positive
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (showTotalsExpanded) "Hide lifetime totals" else "Tap for lifetime totals",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.accent
+                    )
+                    if (showTotalsExpanded) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .neuInset(cornerRadius = 20.dp, offset = 2.dp, blur = 5.dp)
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text("Total Billed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                MoneyText(
+                                    text = formatMoney(customer.totalBilled, prefs.currencyCode, prefs.numberLocale),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Total Paid", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                MoneyText(
+                                    text = formatMoney(customer.totalPaid, prefs.currencyCode, prefs.numberLocale),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.positive
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ClydePillButton("Add Entry", onClick = onOpenQuickEntry, leadingIcon = SolarIcons.Plus, modifier = Modifier.weight(1f))
+                        ClydePillButton("Remind", onClick = { showComposer = !showComposer }, secondary = true, leadingIcon = SolarIcons.Sms, modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
 
-        // Credit Card Billing Cycle Dashboard
+        // Credit Card Billing Cycle Cards
         if (customer.isCreditCard) {
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 24.dp, contentPadding = 16.dp) {
-                        Text("Current Unbilled", style = MaterialTheme.typography.labelMedium, color = ext.accent)
-                        Spacer(Modifier.height(6.dp))
-                        Text(formatMoney(unbilledSpend, prefs.currencyCode, prefs.numberLocale), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        Text("${cycle.unbilledStart.takeLast(5)} – ${cycle.unbilledEnd.takeLast(5)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 26.dp, contentPadding = 18.dp) {
+                            Text("UNBILLED", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.1.sp, color = ext.accent)
+                            Spacer(Modifier.height(8.dp))
+                            MoneyText(
+                                text = formatMoney(unbilledSpend, prefs.currencyCode, prefs.numberLocale),
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("${cycle.unbilledStart.takeLast(5)} – ${cycle.unbilledEnd.takeLast(5)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 26.dp, contentPadding = 18.dp) {
+                            Text("LAST STATEMENT", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            MoneyText(
+                                text = formatMoney(lastBilledSpend, prefs.currencyCode, prefs.numberLocale),
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("${cycle.lastBilledStart.takeLast(5)} – ${cycle.lastBilledEnd.takeLast(5)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    ClydeCard(modifier = Modifier.weight(1f), cornerRadius = 24.dp, contentPadding = 16.dp) {
-                        Text("Last Statement", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(6.dp))
-                        Text(formatMoney(lastBilledSpend, prefs.currencyCode, prefs.numberLocale), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        Text("${cycle.lastBilledStart.takeLast(5)} – ${cycle.lastBilledEnd.takeLast(5)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (customer.outstandingDue > 0.01) {
+                        ClydePillButton(
+                            text = "1-Tap Settle (${formatCompactMoney(customer.outstandingDue, prefs.currencyCode)})",
+                            onClick = { onQuickSettle(customer.outstandingDue) },
+                            containerColor = ext.positive,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                }
-                if (customer.outstandingDue > 0.01) {
-                    Spacer(Modifier.height(10.dp))
-                    ClydePillButton(
-                        text = "1-Tap Quick Settle (${formatCompactMoney(customer.outstandingDue, prefs.currencyCode)})",
-                        onClick = { onQuickSettle(customer.outstandingDue) },
-                        containerColor = ext.positive,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
         }
 
-        // Reminder Message Composer
         if (showComposer) {
             item {
                 ReminderComposerCard(
@@ -206,40 +343,58 @@ fun CustomerDetailScreen(
             }
         }
 
-        // Integrated Tag Filter Strip
+        // Spacious Tag Filter Pills — generous inner padding prevents shadow clipping
         item {
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 tags.forEach { tag ->
                     val active = selectedTag == tag
-                    Surface(
-                        shape = CircleShape,
-                        color = if (active) ext.accent else MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.clip(CircleShape).clickable { selectedTag = tag }
+                    Box(
+                        modifier = Modifier
+                            .then(
+                                if (active) Modifier.neuInset(cornerRadius = 20.dp, offset = 2.dp, blur = 5.dp, isCircle = true)
+                                else Modifier.neuRaised(cornerRadius = 20.dp, offset = 2.5.dp, blur = 6.dp, isCircle = true)
+                            )
+                            .clip(CircleShape)
+                            .clickable { selectedTag = tag }
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(
                             tag,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) ext.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
         }
 
-        item { Text("Ledger (${filteredTxs.size})", style = MaterialTheme.typography.titleLarge) }
+        item { Text("Ledger (${filteredTxs.size})", style = MaterialTheme.typography.headlineMedium) }
 
         if (filteredTxs.isEmpty()) {
             item { ClydeEmptyState("No entries yet", "Record a due or payment for ${customer.name}.") }
         } else {
             items(filteredTxs.take(visibleCount), key = { it.id }) { tx ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TransactionRowCard(tx = tx, prefs = prefs, onClick = { snapshotTx = tx })
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TransactionRowCard(
+                        tx = tx,
+                        prefs = prefs,
+                        customTags = customTags,
+                        showAccountName = false,
+                        onClick = { snapshotTx = tx }
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = { snapshotTx = tx }) { Text("Snapshot", fontSize = 12.sp) }
                         if (tx.edited) {
                             TextButton(onClick = { auditTx = tx }) { Text("Audit Log", fontSize = 12.sp, color = ext.warning) }
                         }
@@ -251,7 +406,7 @@ fun CustomerDetailScreen(
             if (filteredTxs.size > visibleCount) {
                 item {
                     ClydePillButton(
-                        text = "Load More (${filteredTxs.size - visibleCount} remaining)",
+                        text = "Load More (${filteredTxs.size - visibleCount})",
                         onClick = { visibleCount += 10 },
                         secondary = true,
                         modifier = Modifier.fillMaxWidth()
@@ -262,13 +417,15 @@ fun CustomerDetailScreen(
 
         if (accountArchived.isNotEmpty()) {
             item {
-                Spacer(Modifier.height(6.dp))
-                Text("Archived Statements (${accountArchived.size})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Archived Statements (${accountArchived.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
 
-    // Point-in-time balance snapshot dialog
     snapshotTx?.let { target ->
         val running = remember(accountTxs, target) {
             accountTxs.filter { it.timestampMs <= target.timestampMs }
@@ -284,7 +441,6 @@ fun CustomerDetailScreen(
         )
     }
 
-    // Audit History Log Modal
     auditTx?.let { tx ->
         val history = tx.auditHistory.map(::mapToAuditSnapshot).reversed()
         AlertDialog(
@@ -306,7 +462,6 @@ fun CustomerDetailScreen(
         )
     }
 
-    // Edit Transaction Dialog
     editTx?.let { tx ->
         var amt by remember { mutableStateOf(tx.amount.toString()) }
         var desc by remember { mutableStateOf(tx.description) }
@@ -322,8 +477,14 @@ fun CustomerDetailScreen(
                         FilterChip(selected = type == "due", onClick = { type = "due" }, label = { Text("Due") })
                         FilterChip(selected = type == "payment", onClick = { type = "payment" }, label = { Text("Payment") })
                     }
-                    OutlinedTextField(amt, { amt = it }, label = { Text("Amount") }, singleLine = true)
-                    OutlinedTextField(tag, { tag = it }, label = { Text("Tag") }, singleLine = true)
+                    OutlinedTextField(
+                        amt,
+                        { amt = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Amount") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(tag, { tag = it }, label = { Text("Category") }, singleLine = true)
                     OutlinedTextField(date, { date = it }, label = { Text("Date") }, singleLine = true)
                     OutlinedTextField(desc, { desc = it }, label = { Text("Note") }, singleLine = true)
                 }
@@ -341,7 +502,6 @@ fun CustomerDetailScreen(
         )
     }
 
-    // Delete Transaction Confirm
     deleteTx?.let { tx ->
         AlertDialog(
             onDismissRequest = { deleteTx = null },
@@ -354,21 +514,102 @@ fun CustomerDetailScreen(
         )
     }
 
-    // Edit Account Info Dialog
     if (showEditInfo) {
         var name by remember { mutableStateOf(customer.name) }
         var phone by remember { mutableStateOf(customer.phone) }
+        var photoUrl by remember { mutableStateOf(customer.photoUrl) }
+        var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
         var billingDay by remember { mutableStateOf(customer.billingDay.toString()) }
         var smsSender by remember { mutableStateOf(customer.linkedSmsSender) }
+
+        val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) pendingCropUri = uri
+        }
+        val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val picked = ContactPickerHelper.extractContact(context, result.data?.data)
+            if (picked != null) {
+                phone = picked.phone
+                if (picked.photoUri.isNotBlank()) photoUrl = picked.photoUri
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { showEditInfo = false },
             title = { Text("Edit Account") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .neuRaised(offset = 3.dp, blur = 8.dp, isCircle = true)
+                                .clip(CircleShape)
+                                .clickable {
+                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (photoUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = photoUrl,
+                                    contentDescription = "Account photo",
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(SolarIcons.Camera, "Add photo", tint = ext.accent, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (photoUrl.isNotBlank()) "Tap photo to change" else "Add contact photo",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (photoUrl.isNotBlank()) {
+                                Text(
+                                    "Remove photo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ext.danger,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { photoUrl = "" }
+                                        .padding(vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true)
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Phone") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                try {
+                                    contactPicker.launch(ContactPickerHelper.buildPhonePickIntent())
+                                } catch (_: Exception) {
+                                    onNotify("Contacts app unavailable")
+                                }
+                            }) {
+                                Icon(SolarIcons.Users, "Pick from contacts", tint = ext.accent, modifier = Modifier.size(19.dp))
+                            }
+                        },
+                        singleLine = true
+                    )
                     if (customer.isCreditCard) {
-                        OutlinedTextField(billingDay, { billingDay = it.filter { ch -> ch.isDigit() }.take(2) }, label = { Text("Billing Day") }, singleLine = true)
+                        OutlinedTextField(
+                            billingDay,
+                            { billingDay = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text("Billing Day") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true
+                        )
                         OutlinedTextField(smsSender, { smsSender = it }, label = { Text("Linked Bank SMS Sender") }, singleLine = true)
                     }
                 }
@@ -380,6 +621,7 @@ fun CustomerDetailScreen(
                             mapOf(
                                 "name" to name.trim(),
                                 "phone" to phone.trim(),
+                                "photoUrl" to photoUrl,
                                 "billingDay" to (billingDay.toLongOrNull()?.coerceIn(1L, 31L) ?: customer.billingDay),
                                 "linkedSmsSender" to smsSender.trim()
                             )
@@ -390,9 +632,19 @@ fun CustomerDetailScreen(
             },
             dismissButton = { TextButton(onClick = { showEditInfo = false }) { Text("Cancel") } }
         )
+
+        pendingCropUri?.let { uri ->
+            PhotoCropDialog(
+                sourceUri = uri,
+                onDismiss = { pendingCropUri = null },
+                onCropped = { croppedUri ->
+                    photoUrl = croppedUri
+                    pendingCropUri = null
+                }
+            )
+        }
     }
 
-    // Archive / Merge Statement Dialog
     if (showArchiveModal) {
         var keepCount by remember { mutableIntStateOf(prefs.statementKeepCount) }
         AlertDialog(
@@ -447,26 +699,31 @@ private fun ReminderComposerCard(
     } else ""
     val fullMsg = baseMsg + mfsText + bankText
 
-    ClydeCard(cornerRadius = 24.dp, contentPadding = 16.dp) {
+    ClydeCard(cornerRadius = 28.dp, contentPadding = 20.dp) {
         Text("Reminder Composer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(1, 2, 3).forEach { n ->
-                FilterChip(selected = template == n, onClick = { template = n }, label = { Text("Template $n") })
+                FilterChip(selected = template == n, onClick = { template = n }, label = { Text("Style $n") })
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = includeMfs, onCheckedChange = { includeMfs = it })
-            Text("Append MFS", style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.width(8.dp))
+            Text("MFS", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(12.dp))
             Checkbox(checked = includeBank, onCheckedChange = { includeBank = it })
-            Text("Append Bank", style = MaterialTheme.typography.bodyMedium)
+            Text("Bank", style = MaterialTheme.typography.bodyMedium)
         }
-        Surface(shape = RoundedCornerShape(14.dp), color = ext.mutedPill, modifier = Modifier.fillMaxWidth()) {
-            Text(fullMsg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .neuInset(cornerRadius = 18.dp, offset = 2.dp, blur = 5.dp)
+                .padding(14.dp)
+        ) {
+            Text(fullMsg, style = MaterialTheme.typography.bodyMedium)
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             ClydePillButton("SMS", secondary = true, onClick = {
                 val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${customer.phone}")).apply {
                     putExtra("sms_body", fullMsg)

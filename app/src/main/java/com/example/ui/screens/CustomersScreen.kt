@@ -9,32 +9,74 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.data.*
-import com.example.ui.components.*
+import com.example.data.AppPreferences
+import com.example.data.Customer
+import com.example.data.CustomerFilter
+import com.example.data.CustomerSort
+import com.example.ui.components.ClydeCircleButton
+import com.example.ui.components.ClydeEmptyState
+import com.example.ui.components.ClydeFloatingSheet
+import com.example.ui.components.ClydePillButton
+import com.example.ui.components.MoneyText
+import com.example.ui.components.NeuSegmentedToggle
+import com.example.ui.components.PhotoCropDialog
+import com.example.ui.icons.SolarIcons
 import com.example.ui.theme.LocalClydeColors
-import com.example.util.*
+import com.example.ui.theme.neuInset
+import com.example.ui.theme.neuRaised
+import com.example.util.ContactPickerHelper
+import com.example.util.formatMoney
+import com.example.util.isValidPhone
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -59,11 +101,13 @@ fun CustomersScreen(
     var pinTarget by remember { mutableStateOf<Customer?>(null) }
     var deleteTarget by remember { mutableStateOf<Customer?>(null) }
 
-    val filtered = remember(customers, searchQuery, filter, sort, prefs.phoneticSearch) {
+    val filtered = remember(customers, searchQuery, filter, sort) {
+        val q = searchQuery.trim()
         val list = customers.filterNot { it.deleted }
             .filter { c ->
-                val matchesSearch = PhoneticSearch.matches(c.name, searchQuery, prefs.phoneticSearch) ||
-                    c.phone.contains(searchQuery.trim())
+                val matchesSearch = q.isEmpty() ||
+                    c.name.contains(q, ignoreCase = true) ||
+                    c.phone.contains(q)
                 val matchesFilter = when (filter) {
                     CustomerFilter.ALL -> true
                     CustomerFilter.DUE -> c.outstandingDue > 0.01
@@ -81,147 +125,194 @@ fun CustomersScreen(
         sorted.sortedByDescending { it.pinned }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Accounts", style = MaterialTheme.typography.headlineLarge)
-                        Text(
-                            "${customers.count { !it.deleted }} active · ${customers.count { !it.deleted && it.isCreditCard }} cards",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box {
-                            ClydeCircleButton(Icons.Rounded.SwapVert, "Sort accounts", { showSortMenu = true }, testTag = "sort_customers_btn")
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                listOf(
-                                    CustomerSort.RECENT to "Most Recent",
-                                    CustomerSort.HIGH_BALANCE to "High Balance",
-                                    CustomerSort.LOW_BALANCE to "Low Balance",
-                                    CustomerSort.CUSTOM to "Custom Order"
-                                ).forEach { (s, label) ->
-                                    DropdownMenuItem(
-                                        text = { Text(label, fontWeight = if (sort == s) FontWeight.Bold else FontWeight.Normal) },
-                                        onClick = { sort = s; showSortMenu = false }
-                                    )
-                                }
-                            }
-                        }
-                        ClydeCircleButton(
-                            Icons.Rounded.PersonAdd,
-                            "Add Account",
-                            { showAddSheet = true },
-                            tint = Color.White,
-                            containerColor = ext.accent,
-                            testTag = "add_customer_btn"
-                        )
-                    }
-                }
-            }
-
-            // Search Bar (English + Phonetic Bangla)
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(if (prefs.phoneticSearch) "Search name, phone, or Bangla phonetic..." else "Search name or phone...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = CircleShape,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = ext.accent,
-                        unfocusedBorderColor = ext.border
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("customer_search_input")
-                )
-            }
-
-            // Filter Pills
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        CustomerFilter.ALL to "All",
-                        CustomerFilter.DUE to "Due",
-                        CustomerFilter.SETTLED to "Settled",
-                        CustomerFilter.OVERPAID to "Overpaid"
-                    ).forEach { (f, label) ->
-                        val active = filter == f
-                        Surface(
-                            shape = CircleShape,
-                            color = if (active) ext.accent else MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.clip(CircleShape).clickable { filter = f }
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (filtered.isEmpty()) {
-                item {
-                    ClydeEmptyState(
-                        title = "No accounts found",
-                        subtitle = "Create a customer ledger or credit card cycle tracker.",
-                        actionLabel = "Add Account",
-                        onAction = { showAddSheet = true }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 126.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Airy Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Accounts", style = MaterialTheme.typography.headlineLarge)
+                    Spacer(Modifier.height(2.dp))
+                    val activeCount = customers.count { !it.deleted }
+                    Text(
+                        if (activeCount == 1) "1 account" else "$activeCount accounts",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else {
-                items(filtered, key = { it.id }) { cust ->
-                    val cardContent: @Composable () -> Unit = {
-                        CustomerRowCard(
-                            customer = cust,
-                            prefs = prefs,
-                            onClick = { onOpenCustomerDetail(cust) },
-                            onLongClick = { pinTarget = cust },
-                            onQuickEntry = { onOpenQuickEntry(cust.id) },
-                            onCall = {
-                                if (!isValidPhone(cust.phone)) {
-                                    onNotify("Add a valid phone number first")
-                                } else {
-                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${cust.phone}")))
-                                }
-                            },
-                            onWhatsApp = {
-                                val digits = cust.phone.filter { it.isDigit() }
-                                if (digits.length < 7) {
-                                    onNotify("Add a valid phone number first")
-                                } else {
-                                    val url = "https://wa.me/${if (digits.startsWith("0")) "88$digits" else digits}"
-                                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                    catch (_: Exception) { onNotify("WhatsApp unavailable") }
-                                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box {
+                        ClydeCircleButton(SolarIcons.Sort, "Sort accounts", { showSortMenu = true }, testTag = "sort_customers_btn")
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            listOf(
+                                CustomerSort.RECENT to "Most Recent",
+                                CustomerSort.HIGH_BALANCE to "High Balance",
+                                CustomerSort.LOW_BALANCE to "Low Balance",
+                                CustomerSort.CUSTOM to "Custom Order"
+                            ).forEach { (s, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, fontWeight = if (sort == s) FontWeight.Bold else FontWeight.Normal) },
+                                    onClick = { sort = s; showSortMenu = false }
+                                )
                             }
+                        }
+                    }
+                    ClydeCircleButton(
+                        icon = SolarIcons.UserPlus,
+                        contentDescription = "Add Account",
+                        onClick = { showAddSheet = true },
+                        tint = Color.White,
+                        activeGlow = true,
+                        testTag = "add_customer_btn"
+                    )
+                }
+            }
+        }
+
+        // Recessed Neumorphic Search Well — centered icon & placeholder
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .height(54.dp)
+                    .neuInset(cornerRadius = 27.dp, offset = 3.dp, blur = 6.dp, isCircle = true)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        SolarIcons.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                            fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
+                            lineHeight = 20.sp
+                        ),
+                        cursorBrush = SolidColor(ext.accent),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("customer_search_input"),
+                        decorationBox = { innerTextField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search accounts by name or phone...",
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                        color = ext.inkTertiary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .clickable { searchQuery = "" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(SolarIcons.Close, "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Single-line flush filter pills — all 4 fit with shadows spilling safely into the 24dp outer margin
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                listOf(
+                    CustomerFilter.ALL to "All",
+                    CustomerFilter.DUE to "Due",
+                    CustomerFilter.SETTLED to "Settled",
+                    CustomerFilter.OVERPAID to "Advance"
+                ).forEach { (f, label) ->
+                    val active = filter == f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .then(
+                                if (active) Modifier.neuInset(cornerRadius = 21.dp, offset = 2.dp, blur = 5.dp, isCircle = true)
+                                else Modifier.neuRaised(cornerRadius = 21.dp, offset = 2.5.dp, blur = 6.dp, isCircle = true)
+                            )
+                            .clip(CircleShape)
+                            .clickable { filter = f }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (active) ext.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                ClydeEmptyState(
+                    title = "No accounts found",
+                    subtitle = "Create a customer ledger or credit card cycle tracker.",
+                    actionLabel = "Add Account",
+                    onAction = { showAddSheet = true },
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { cust ->
+                val cardContent: @Composable () -> Unit = {
+                    CustomerRowCard(
+                        customer = cust,
+                        prefs = prefs,
+                        onClick = { onOpenCustomerDetail(cust) },
+                        onLongClick = { pinTarget = cust },
+                        onQuickEntry = { onOpenQuickEntry(cust.id) },
+                        onCall = {
+                            if (!isValidPhone(cust.phone)) {
+                                onNotify("Add a valid phone number first")
+                            } else {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${cust.phone}")))
+                            }
+                        }
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                     if (prefs.swipeGestures) {
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { value ->
@@ -238,12 +329,12 @@ fun CustomersScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(RoundedCornerShape(28.dp))
                                         .background(ext.dangerSoft)
-                                        .padding(end = 22.dp),
+                                        .padding(end = 24.dp),
                                     contentAlignment = Alignment.CenterEnd
                                 ) {
-                                    Icon(Icons.Rounded.DeleteOutline, "Move to Trash", tint = ext.danger)
+                                    Icon(SolarIcons.Trash, "Move to Trash", tint = ext.danger)
                                 }
                             },
                             content = { cardContent() }
@@ -262,7 +353,8 @@ fun CustomersScreen(
             onSave = { name, phone, photoUri, type, billingDay, smsSender ->
                 onAddCustomer(name, phone, photoUri, type, billingDay, smsSender)
                 showAddSheet = false
-            }
+            },
+            onNotify = onNotify
         )
     }
 
@@ -309,8 +401,7 @@ private fun CustomerRowCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onQuickEntry: () -> Unit,
-    onCall: () -> Unit,
-    onWhatsApp: () -> Unit
+    onCall: () -> Unit
 ) {
     val ext = LocalClydeColors.current
     val balColor = when {
@@ -318,156 +409,185 @@ private fun CustomerRowCard(
         customer.outstandingDue < -0.01 -> ext.positive
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val shape = RoundedCornerShape(24.dp)
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (ext.isDark) 0.dp else 4.dp,
+    val shape = RoundedCornerShape(28.dp)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .neuRaised(cornerRadius = 28.dp, offset = 5.dp, blur = 12.dp)
             .clip(shape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(20.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier.size(48.dp).clip(CircleShape).background(if (customer.isCreditCard) ext.accentSoft else ext.mutedPill),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (customer.photoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = customer.photoUrl,
-                            contentDescription = customer.name,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else if (customer.isCreditCard) {
-                        Icon(Icons.Rounded.CreditCard, null, tint = ext.accent, modifier = Modifier.size(22.dp))
-                    } else {
-                        Text(
-                            customer.name.take(2).uppercase(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = ext.accentDeep,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(customer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (customer.pinned) {
-                            Icon(Icons.Rounded.PushPin, "Pinned", tint = ext.accent, modifier = Modifier.size(14.dp))
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (customer.isCreditCard) {
-                            Text(
-                                "Card · Day ${customer.billingDay}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.accentDeep,
-                                modifier = Modifier.clip(CircleShape).background(ext.accentSoft).padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        } else {
-                            Text(
-                                customer.phone.ifBlank { "No phone" },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        formatMoney(customer.outstandingDue, prefs.currencyCode, prefs.numberLocale),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = balColor
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .neuInset(offset = 2.5.dp, blur = 5.dp, isCircle = true),
+                contentAlignment = Alignment.Center
+            ) {
+                if (customer.photoUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = customer.photoUrl,
+                        contentDescription = customer.name,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        contentScale = ContentScale.Crop
                     )
+                } else if (customer.isCreditCard) {
+                    Icon(SolarIcons.Card, null, tint = ext.accent, modifier = Modifier.size(21.dp))
+                } else {
                     Text(
-                        when {
-                            customer.outstandingDue > 0.01 -> "Due"
-                            customer.outstandingDue < -0.01 -> "Advance"
-                            else -> "Settled"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = balColor
+                        customer.name.take(2).uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ext.accent,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = onQuickEntry, label = { Text("+ Entry") }, modifier = Modifier.height(34.dp))
-                AssistChip(onClick = onWhatsApp, label = { Text("WhatsApp") }, modifier = Modifier.height(34.dp))
-                AssistChip(onClick = onCall, label = { Text("Call") }, modifier = Modifier.height(34.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(customer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (customer.pinned) {
+                        Icon(SolarIcons.Pin, "Pinned", tint = ext.accent, modifier = Modifier.size(13.dp))
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (customer.isCreditCard) "Credit Card · Day ${customer.billingDay}"
+                    else customer.phone.ifBlank { "No phone" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                MoneyText(
+                    text = formatMoney(customer.outstandingDue, prefs.currencyCode, prefs.numberLocale),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = balColor
+                )
+                Text(
+                    when {
+                        customer.outstandingDue > 0.01 -> "Due"
+                        customer.outstandingDue < -0.01 -> "Advance"
+                        else -> "Settled"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = balColor
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        // Clean spacious action pair — only 2 buttons with generous gap
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .neuInset(cornerRadius = 21.dp, offset = 2.dp, blur = 5.dp, isCircle = true)
+                    .clip(CircleShape)
+                    .clickable(onClick = onQuickEntry),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+ Entry", style = MaterialTheme.typography.labelMedium, color = ext.accent, fontWeight = FontWeight.SemiBold)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .neuInset(cornerRadius = 21.dp, offset = 2.dp, blur = 5.dp, isCircle = true)
+                    .clip(CircleShape)
+                    .clickable(onClick = onCall),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Call", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddCustomerSheet(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, Long, String) -> Unit
+    onSave: (String, String, String, String, Long, String) -> Unit,
+    onNotify: (String) -> Unit = {}
 ) {
     val ext = LocalClydeColors.current
+    val context = LocalContext.current
     var accountType by remember { mutableStateOf("standard") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var photoUri by remember { mutableStateOf("") }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
     var billingDay by remember { mutableStateOf("15") }
     var smsSender by remember { mutableStateOf("") }
 
-    val operator = remember(phone) { detectBdOperator(phone) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) photoUri = uri.toString()
+        if (uri != null) pendingCropUri = uri
+    }
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val picked = ContactPickerHelper.extractContact(context, result.data?.data)
+        if (picked != null) {
+            phone = picked.phone
+            if (name.isBlank() && picked.name.isNotBlank()) name = picked.name
+            if (picked.photoUri.isNotBlank()) photoUri = picked.photoUri
+        }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+    ClydeFloatingSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text("New Account", style = MaterialTheme.typography.headlineMedium)
 
-            // Account Type Switcher
-            Row(modifier = Modifier.fillMaxWidth().clip(CircleShape).background(ext.mutedPill).padding(4.dp)) {
-                listOf("standard" to "Standard Ledger", "credit_card" to "Credit Card").forEach { (key, label) ->
-                    val active = accountType == key
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
-                            .clickable { accountType = key }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) ext.accent else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            NeuSegmentedToggle(
+                options = listOf("standard" to "Standard", "credit_card" to "Credit Card"),
+                selectedKey = accountType,
+                onSelect = { accountType = it }
+            )
 
-            // Photo Picker (Zero-permission Android Photo Picker)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(58.dp)
+                        .neuRaised(offset = 3.dp, blur = 8.dp, isCircle = true)
                         .clip(CircleShape)
-                        .background(ext.accentSoft)
                         .clickable { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     contentAlignment = Alignment.Center
                 ) {
                     if (photoUri.isNotBlank()) {
-                        AsyncImage(photoUri, "Photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        AsyncImage(photoUri, "Photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                     } else {
-                        Icon(Icons.Rounded.AddAPhoto, "Pick photo", tint = ext.accent)
+                        Icon(SolarIcons.Camera, "Add contact photo", tint = ext.accent, modifier = Modifier.size(22.dp))
                     }
                 }
-                Text("Tap to add contact photo", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (photoUri.isNotBlank()) "Tap photo to change" else "Add contact photo",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (photoUri.isNotBlank()) {
+                        Text(
+                            "Remove photo",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.danger,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { photoUri = "" }
+                                .padding(vertical = 4.dp)
+                        )
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -475,44 +595,46 @@ fun AddCustomerSheet(
                 onValueChange = { name = it },
                 label = { Text(if (accountType == "credit_card") "Card Name (e.g. City Bank Amex)" else "Customer Name") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth().testTag("new_customer_name_input")
             )
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
                 label = { Text("Phone Number") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 trailingIcon = {
-                    if (operator != null) {
-                        Text(
-                            operator.first.take(2).uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = parseHexColor(operator.second),
-                            modifier = Modifier.padding(end = 10.dp)
-                        )
+                    androidx.compose.material3.IconButton(onClick = {
+                        try {
+                            contactPicker.launch(ContactPickerHelper.buildPhonePickIntent())
+                        } catch (_: Exception) {
+                            onNotify("Contacts app unavailable")
+                        }
+                    }) {
+                        Icon(SolarIcons.Users, "Pick from contacts", tint = ext.accent, modifier = Modifier.size(19.dp))
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth().testTag("new_customer_phone_input")
             )
             if (accountType == "credit_card") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = billingDay,
                         onValueChange = { billingDay = it.filter { ch -> ch.isDigit() }.take(2) },
-                        label = { Text("Billing Day (1-31)") },
+                        label = { Text("Billing Day") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = smsSender,
                         onValueChange = { smsSender = it },
-                        label = { Text("Bank SMS Sender") },
+                        label = { Text("SMS Sender") },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -528,5 +650,16 @@ fun AddCustomerSheet(
                 testTag = "save_customer_btn"
             )
         }
+    }
+
+    pendingCropUri?.let { uri ->
+        PhotoCropDialog(
+            sourceUri = uri,
+            onDismiss = { pendingCropUri = null },
+            onCropped = { croppedUri ->
+                photoUri = croppedUri
+                pendingCropUri = null
+            }
+        )
     }
 }

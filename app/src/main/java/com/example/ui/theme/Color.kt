@@ -2,38 +2,57 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary Aave-inspired periwinkle / lavender palette
-val PeriwinkleLight = Color(0xFFA79FFF)
-val PeriwinkleMain = Color(0xFF8C82FF)
-val PeriwinkleDeep = Color(0xFF7065F5)
-val LavenderWash = Color(0xFFEFEDFF)
-val LavenderSoft = Color(0xFFF4F3FF)
+// Luminous accent palette (Periwinkle / Indigo-Violet inspired by Fitness & Aave references)
+val PeriwinkleLight = Color(0xFFA29BFF)
+val PeriwinkleMain = Color(0xFF7B70FF)
+val PeriwinkleDeep = Color(0xFF5D50EE)
+val LavenderWash = Color(0xFFE7E5FF)
+val LavenderSoft = Color(0xFFEFEEFF)
 
 // Semantic Fintech Accents
-val EmeraldMain = Color(0xFF10B981)
-val EmeraldSoft = Color(0xFFE6F9F2)
-val RoseMain = Color(0xFFEF4444)
-val RoseSoft = Color(0xFFFEECEC)
-val AmberMain = Color(0xFFF59E0B)
-val AmberSoft = Color(0xFFFFF6E5)
+val EmeraldMain = Color(0xFF00C88F)
+val EmeraldDeep = Color(0xFF059E72)
+val EmeraldSoft = Color(0xFFD9F7EE)
+val RoseMain = Color(0xFFF0556A)
+val RoseSoft = Color(0xFFFDE4E8)
+val AmberMain = Color(0xFFF5A023)
+val AmberSoft = Color(0xFFFFF1D9)
+val CyanGlow = Color(0xFF28B5F4)
+val PinkGlow = Color(0xFFF462B8)
 
-// Airy Light Surfaces
-val LightCanvas = Color(0xFFF7F8FC)
-val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceMuted = Color(0xFFF1F2F8)
-val LightBorder = Color(0xFFEAEBF3)
-val LightInk = Color(0xFF0D0F14)
-val LightInkSecondary = Color(0xFF6B7280)
-val LightInkTertiary = Color(0xFF9CA3AF)
+// Light Neumorphic Base (Cool Ice-Mist canvas so BOTH pure white top-left highlight & slate shadow read clearly)
+val LightNeuCanvas = Color(0xFFE6ECF3)
+val LightNeuSurface = Color(0xFFE8EEF5)
+val LightNeuSurfaceAlt = Color(0xFFEDF2F8)
+val LightNeuInset = Color(0xFFDCE4EE)
+val LightNeuHighlight = Color(0xFFFFFFFF)
+val LightNeuShadow = Color(0xFFBECADA)
+val LightNeuRim = Color(0xFFF8FBFF)
+val LightInk = Color(0xFF1A2232)
+val LightInkSecondary = Color(0xFF607089)
+val LightInkTertiary = Color(0xFF8C9BB0)
 
-// Rich Dark Surfaces
-val DarkCanvas = Color(0xFF0F111A)
-val DarkSurface = Color(0xFF181B26)
-val DarkSurfaceMuted = Color(0xFF222636)
-val DarkBorder = Color(0xFF2A2F42)
-val DarkInk = Color(0xFFF5F6FA)
-val DarkInkSecondary = Color(0xFF9CA3B8)
-val DarkInkTertiary = Color(0xFF6B738A)
+// Dark Neumorphic Base (Sculpted Matte Obsidian-Slate inspired by Sports & Cybertruck references)
+val DarkNeuCanvas = Color(0xFF1D2028)
+val DarkNeuSurface = Color(0xFF21252E)
+val DarkNeuSurfaceAlt = Color(0xFF262B36)
+val DarkNeuInset = Color(0xFF161920)
+val DarkNeuHighlight = Color(0xFF2E3442)
+val DarkNeuShadow = Color(0xFF0D0F14)
+val DarkNeuRim = Color(0xFF343B4A)
+val DarkInk = Color(0xFFF2F5FA)
+val DarkInkSecondary = Color(0xFF96A1B5)
+val DarkInkTertiary = Color(0xFF636D82)
+
+// Legacy aliases kept for any references
+val LightCanvas = LightNeuCanvas
+val LightSurface = LightNeuSurface
+val LightSurfaceMuted = LightNeuInset
+val LightBorder = LightNeuShadow.copy(alpha = 0.35f)
+val DarkCanvas = DarkNeuCanvas
+val DarkSurface = DarkNeuSurface
+val DarkSurfaceMuted = DarkNeuInset
+val DarkBorder = DarkNeuHighlight.copy(alpha = 0.45f)
 
 data class PaletteSpec(
     val key: String,
@@ -41,14 +60,70 @@ data class PaletteSpec(
     val accent: Color,
     val accentDeep: Color,
     val darkBg: Color,
-    val darkCard: Color
+    val darkCard: Color,
+    val lightBg: Color,
+    val lightShadow: Color
 )
 
 val THEME_PALETTES = listOf(
-    PaletteSpec("monolith", "Monolith", Color(0xFF8C82FF), Color(0xFF6F64F4), Color(0xFF0F111A), Color(0xFF181B26)),
-    PaletteSpec("obsidian", "Obsidian", Color(0xFF64748B), Color(0xFF475569), Color(0xFF0D0F12), Color(0xFF161920)),
-    PaletteSpec("oled", "OLED", Color(0xFF9B92FF), Color(0xFF7B70FF), Color(0xFF000000), Color(0xFF101116)),
-    PaletteSpec("espresso", "Espresso", Color(0xFFD97706), Color(0xFFB45309), Color(0xFF16120F), Color(0xFF221C17)),
-    PaletteSpec("forest", "Forest", Color(0xFF10B981), Color(0xFF059669), Color(0xFF0C1512), Color(0xFF14211D)),
-    PaletteSpec("midnight", "Midnight", Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF0A101E), Color(0xFF121B30))
+    PaletteSpec(
+        key = "monolith",
+        label = "Glacier",
+        accent = Color(0xFF7B70FF),
+        accentDeep = Color(0xFF5D50EE),
+        darkBg = Color(0xFF1D2028),
+        darkCard = Color(0xFF21252E),
+        lightBg = Color(0xFFE6ECF3),
+        lightShadow = Color(0xFFBECADA)
+    ),
+    PaletteSpec(
+        key = "emerald",
+        label = "Mint",
+        accent = Color(0xFF00C88F),
+        accentDeep = Color(0xFF059E72),
+        darkBg = Color(0xFF161C1B),
+        darkCard = Color(0xFF1B2322),
+        lightBg = Color(0xFFE5EFEC),
+        lightShadow = Color(0xFFBAD0C9)
+    ),
+    PaletteSpec(
+        key = "midnight",
+        label = "Electric",
+        accent = Color(0xFF1E90FF),
+        accentDeep = Color(0xFF0066DD),
+        darkBg = Color(0xFF1A1E26),
+        darkCard = Color(0xFF20252F),
+        lightBg = Color(0xFFE4ECF6),
+        lightShadow = Color(0xFFB9C8DC)
+    ),
+    PaletteSpec(
+        key = "coral",
+        label = "Pulse",
+        accent = Color(0xFFFF5E6D),
+        accentDeep = Color(0xFFE03E4E),
+        darkBg = Color(0xFF201D21),
+        darkCard = Color(0xFF272328),
+        lightBg = Color(0xFFEFEAEF),
+        lightShadow = Color(0xFFCFC2CF)
+    ),
+    PaletteSpec(
+        key = "espresso",
+        label = "Amber",
+        accent = Color(0xFFF59E0B),
+        accentDeep = Color(0xFFD97706),
+        darkBg = Color(0xFF1E1B18),
+        darkCard = Color(0xFF25211D),
+        lightBg = Color(0xFFEDEBE6),
+        lightShadow = Color(0xFFCBC6BC)
+    ),
+    PaletteSpec(
+        key = "obsidian",
+        label = "Slate",
+        accent = Color(0xFF6B7B93),
+        accentDeep = Color(0xFF475569),
+        darkBg = Color(0xFF191B20),
+        darkCard = Color(0xFF1F2228),
+        lightBg = Color(0xFFE7EAEE),
+        lightShadow = Color(0xFFC2C8D0)
+    )
 )

@@ -129,23 +129,6 @@ fun formatDateTimeMs(ms: Long): String {
     return SimpleDateFormat("MMM dd, hh:mm a", Locale.US).format(Date(ms))
 }
 
-fun detectBdOperator(phone: String): Pair<String, String>? {
-    val digits = phone.filter { it.isDigit() }
-    val normalized = when {
-        digits.startsWith("8801") && digits.length >= 6 -> digits.substring(2)
-        digits.startsWith("01") -> digits
-        else -> return null
-    }
-    return when {
-        normalized.startsWith("017") || normalized.startsWith("013") -> "Grameenphone" to "#00A1DE"
-        normalized.startsWith("018") -> "Robi" to "#E11D48"
-        normalized.startsWith("016") -> "Airtel" to "#DC2626"
-        normalized.startsWith("019") || normalized.startsWith("014") -> "Banglalink" to "#F97316"
-        normalized.startsWith("015") -> "Teletalk" to "#10B981"
-        else -> null
-    }
-}
-
 fun isValidPhone(phone: String): Boolean =
     phone.filter { it.isDigit() }.length >= 7
 

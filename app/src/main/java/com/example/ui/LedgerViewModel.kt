@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+data class ToastEvent(
+    val message: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null
+)
+
 class LedgerViewModel(
     private val repo: LedgerRepository?,
     private val prefsStore: PreferencesStore,
@@ -89,8 +95,8 @@ class LedgerViewModel(
     private val _selectedDate = MutableStateFlow(todayIsoDate())
     val selectedDate: StateFlow<String> = _selectedDate.asStateFlow()
 
-    private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val toast: SharedFlow<String> = _toast.asSharedFlow()
+    private val _toast = MutableSharedFlow<ToastEvent>(extraBufferCapacity = 6)
+    val toast: SharedFlow<ToastEvent> = _toast.asSharedFlow()
 
     private val _lookedUpStash = MutableStateFlow<PaymentStashProfile?>(null)
     val lookedUpStash: StateFlow<PaymentStashProfile?> = _lookedUpStash.asStateFlow()
@@ -109,8 +115,8 @@ class LedgerViewModel(
         }
     }
 
-    fun emitToast(msg: String) {
-        _toast.tryEmit(msg)
+    fun emitToast(msg: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        _toast.tryEmit(ToastEvent(msg, actionLabel, onAction))
     }
 
     fun setSelectedDate(date: String) {
@@ -194,12 +200,12 @@ class LedgerViewModel(
     fun softDeleteCustomer(customer: Customer) {
         if (guestStore != null) {
             guestStore.updateCustomer(customer.id, mapOf("deleted" to true, "deletedAt" to System.currentTimeMillis()))
-            emitToast("${customer.name} moved to Trash")
+            emitToast("${customer.name} moved to Trash", "Undo") { restoreCustomer(customer) }
             return
         }
         viewModelScope.launch {
             repo?.updateCustomer(customer.id, mapOf("deleted" to true, "deletedAt" to System.currentTimeMillis()))
-                ?.onSuccess { emitToast("${customer.name} moved to Trash") }
+                ?.onSuccess { emitToast("${customer.name} moved to Trash", "Undo") { restoreCustomer(customer) } }
         }
     }
 
@@ -279,13 +285,24 @@ class LedgerViewModel(
     fun deleteTransaction(tx: LedgerTransaction) {
         if (guestStore != null) {
             guestStore.deleteTransaction(tx)
-            emitToast("Entry removed & balance reversed")
+            emitToast("Entry deleted", "Undo") { restoreTransaction(tx) }
             return
         }
         viewModelScope.launch {
             repo?.deleteTransaction(tx)
-                ?.onSuccess { emitToast("Entry removed & balance reversed") }
+                ?.onSuccess { emitToast("Entry deleted", "Undo") { restoreTransaction(tx) } }
                 ?.onFailure { emitToast("Delete failed") }
+        }
+    }
+
+    fun restoreTransaction(tx: LedgerTransaction) {
+        if (guestStore != null) {
+            guestStore.restoreTransaction(tx)
+            emitToast("Entry restored")
+            return
+        }
+        viewModelScope.launch {
+            repo?.restoreTransaction(tx)?.onSuccess { emitToast("Entry restored") }
         }
     }
 
@@ -350,18 +367,23 @@ class LedgerViewModel(
     }
 
     fun deleteGoalContribution(goal: SavingGoal, entryId: String) {
-        val removed = goal.contributions.firstOrNull { (it["id"] as? String) == entryId }
+        val prevList = goal.contributions
+        val prevSaved = goal.savedAmount
+        val removed = prevList.firstOrNull { (it["id"] as? String) == entryId }
         val amt = (removed?.get("amount") as? Number)?.toDouble() ?: 0.0
-        val nextList = goal.contributions.filterNot { (it["id"] as? String) == entryId }
-        val nextSaved = (goal.savedAmount - amt).coerceAtLeast(0.0)
+        val nextList = prevList.filterNot { (it["id"] as? String) == entryId }
+        val nextSaved = (prevSaved - amt).coerceAtLeast(0.0)
         val updates = mapOf("contributions" to nextList, "savedAmount" to nextSaved)
+        val undoAction: () -> Unit = {
+            updateGoal(goal.id, mapOf("contributions" to prevList, "savedAmount" to prevSaved), "Contribution restored")
+        }
         if (guestStore != null) {
             guestStore.updateGoal(goal.id, updates)
-            emitToast("Contribution deleted")
+            emitToast("Contribution deleted", "Undo", undoAction)
             return
         }
         viewModelScope.launch {
-            repo?.updateGoal(goal.id, updates)?.onSuccess { emitToast("Contribution deleted") }
+            repo?.updateGoal(goal.id, updates)?.onSuccess { emitToast("Contribution deleted", "Undo", undoAction) }
         }
     }
 
@@ -377,13 +399,28 @@ class LedgerViewModel(
     }
 
     fun deleteGoal(goalId: String) {
+        val snapshot = (goalsState.value as? UiState.Success)?.data?.firstOrNull { it.id == goalId }
+        val undoAction: (() -> Unit)? = snapshot?.let { g -> { restoreGoal(g) } }
         if (guestStore != null) {
             guestStore.deleteGoal(goalId)
-            emitToast("Goal deleted")
+            emitToast("Goal deleted", if (undoAction != null) "Undo" else null, undoAction)
             return
         }
         viewModelScope.launch {
-            repo?.deleteGoal(goalId)?.onSuccess { emitToast("Goal deleted") }
+            repo?.deleteGoal(goalId)?.onSuccess {
+                emitToast("Goal deleted", if (undoAction != null) "Undo" else null, undoAction)
+            }
+        }
+    }
+
+    fun restoreGoal(goal: SavingGoal) {
+        if (guestStore != null) {
+            guestStore.restoreGoal(goal)
+            emitToast("Goal restored")
+            return
+        }
+        viewModelScope.launch {
+            repo?.restoreGoal(goal)?.onSuccess { emitToast("Goal restored") }
         }
     }
 
@@ -417,20 +454,41 @@ class LedgerViewModel(
     }
 
     fun deleteReminder(id: String) {
-        if (guestStore != null) { guestStore.deleteReminder(id); emitToast("Reminder removed"); return }
-        viewModelScope.launch { repo?.deleteReminder(id)?.onSuccess { emitToast("Reminder removed") } }
+        val snapshot = (remindersState.value as? UiState.Success)?.data?.firstOrNull { it.id == id }
+        val undoAction: (() -> Unit)? = snapshot?.let { r -> { restoreReminder(r) } }
+        if (guestStore != null) {
+            guestStore.deleteReminder(id)
+            emitToast("Reminder removed", if (undoAction != null) "Undo" else null, undoAction)
+            return
+        }
+        viewModelScope.launch {
+            repo?.deleteReminder(id)?.onSuccess {
+                emitToast("Reminder removed", if (undoAction != null) "Undo" else null, undoAction)
+            }
+        }
     }
 
-    // --- Tags ---
+    fun restoreReminder(item: ReminderItem) {
+        if (guestStore != null) {
+            guestStore.restoreReminder(item)
+            emitToast("Reminder restored")
+            return
+        }
+        viewModelScope.launch {
+            repo?.restoreReminder(item)?.onSuccess { emitToast("Reminder restored") }
+        }
+    }
+
+    // --- Categories ---
 
     fun saveTagConfig(disabledDue: List<String>, disabledPay: List<String>, customTags: List<CustomTagDef>) {
         if (guestStore != null) {
             guestStore.saveTags(disabledDue, disabledPay, customTags)
-            emitToast("Tags saved (local)")
+            emitToast("Categories saved (local)")
             return
         }
         viewModelScope.launch {
-            repo?.saveTagConfig(disabledDue, disabledPay, customTags)?.onSuccess { emitToast("Tags saved") }
+            repo?.saveTagConfig(disabledDue, disabledPay, customTags)?.onSuccess { emitToast("Categories saved") }
         }
     }
 

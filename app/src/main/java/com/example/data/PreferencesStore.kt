@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.map
 
 private val Context.clydePrefsDataStore by preferencesDataStore(name = "clyde_preferences")
 
+const val DEFAULT_DASHBOARD_ORDER = "daily_pulse,insights,tag_intelligence,priority_receivables,today"
+
 class PreferencesStore(private val context: Context) {
 
     private object Keys {
@@ -19,11 +21,9 @@ class PreferencesStore(private val context: Context) {
         val PALETTE = stringPreferencesKey("palette")
         val INTENSITY = floatPreferencesKey("theme_intensity")
         val FONT_PAIRING = stringPreferencesKey("font_pairing")
-        val MONO_NUMBERS = booleanPreferencesKey("mono_numbers")
         val LANGUAGE = stringPreferencesKey("language")
         val NUMBER_LOCALE = stringPreferencesKey("number_locale")
         val CURRENCY = stringPreferencesKey("currency")
-        val WATERMARK = booleanPreferencesKey("watermark")
         val TRANSPARENT_POPUPS = booleanPreferencesKey("transparent_popups")
         val SHOW_REMINDERS = booleanPreferencesKey("show_reminders")
         val SHOW_TAG_CHART = booleanPreferencesKey("show_tag_chart")
@@ -34,10 +34,14 @@ class PreferencesStore(private val context: Context) {
         val SWIPE_GESTURES = booleanPreferencesKey("swipe_gestures")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val CUSTOM_KEYPAD = booleanPreferencesKey("custom_keypad")
-        val PHONETIC_SEARCH = booleanPreferencesKey("phonetic_search")
         val AUTO_MERGE = booleanPreferencesKey("auto_merge")
         val KEEP_COUNT = intPreferencesKey("keep_count")
         val DAILY_REMINDER = stringPreferencesKey("daily_reminder")
+        val DAILY_REMINDER_ENABLED = booleanPreferencesKey("daily_reminder_enabled")
+        val DAILY_REMINDER_HOUR = intPreferencesKey("daily_reminder_hour")
+        val DAILY_REMINDER_MINUTE = intPreferencesKey("daily_reminder_minute")
+        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val DASHBOARD_ORDER = stringPreferencesKey("dashboard_order")
         val WEATHER_CITY = stringPreferencesKey("weather_city")
         val WEATHER_LAT = stringPreferencesKey("weather_lat")
         val WEATHER_LON = stringPreferencesKey("weather_lon")
@@ -49,11 +53,9 @@ class PreferencesStore(private val context: Context) {
             paletteKey = p[Keys.PALETTE] ?: "monolith",
             themeIntensity = p[Keys.INTENSITY] ?: 0.85f,
             fontPairing = p[Keys.FONT_PAIRING] ?: "studio",
-            monoNumbers = p[Keys.MONO_NUMBERS] ?: false,
             language = p[Keys.LANGUAGE] ?: "en",
             numberLocale = p[Keys.NUMBER_LOCALE] ?: "en-US",
             currencyCode = p[Keys.CURRENCY] ?: "USD",
-            showWatermark = p[Keys.WATERMARK] ?: true,
             transparentPopups = p[Keys.TRANSPARENT_POPUPS] ?: false,
             showUpcomingReminders = p[Keys.SHOW_REMINDERS] ?: true,
             showTagChart = p[Keys.SHOW_TAG_CHART] ?: true,
@@ -64,10 +66,14 @@ class PreferencesStore(private val context: Context) {
             swipeGestures = p[Keys.SWIPE_GESTURES] ?: true,
             reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
             customKeypad = p[Keys.CUSTOM_KEYPAD] ?: true,
-            phoneticSearch = p[Keys.PHONETIC_SEARCH] ?: true,
             autoMergeStatements = p[Keys.AUTO_MERGE] ?: false,
             statementKeepCount = p[Keys.KEEP_COUNT] ?: 50,
-            dailyReminderTime = p[Keys.DAILY_REMINDER] ?: "21:00"
+            dailyReminderTime = p[Keys.DAILY_REMINDER] ?: "21:00",
+            dailyReminderEnabled = p[Keys.DAILY_REMINDER_ENABLED] ?: false,
+            dailyReminderHour = p[Keys.DAILY_REMINDER_HOUR] ?: 21,
+            dailyReminderMinute = p[Keys.DAILY_REMINDER_MINUTE] ?: 0,
+            biometricEnabled = p[Keys.BIOMETRIC_ENABLED] ?: false,
+            dashboardOrder = p[Keys.DASHBOARD_ORDER] ?: DEFAULT_DASHBOARD_ORDER
         )
     }
 
@@ -94,11 +100,9 @@ class PreferencesStore(private val context: Context) {
                 paletteKey = p[Keys.PALETTE] ?: "monolith",
                 themeIntensity = p[Keys.INTENSITY] ?: 0.85f,
                 fontPairing = p[Keys.FONT_PAIRING] ?: "studio",
-                monoNumbers = p[Keys.MONO_NUMBERS] ?: false,
                 language = p[Keys.LANGUAGE] ?: "en",
                 numberLocale = p[Keys.NUMBER_LOCALE] ?: "en-US",
                 currencyCode = p[Keys.CURRENCY] ?: "USD",
-                showWatermark = p[Keys.WATERMARK] ?: true,
                 transparentPopups = p[Keys.TRANSPARENT_POPUPS] ?: false,
                 showUpcomingReminders = p[Keys.SHOW_REMINDERS] ?: true,
                 showTagChart = p[Keys.SHOW_TAG_CHART] ?: true,
@@ -109,21 +113,23 @@ class PreferencesStore(private val context: Context) {
                 swipeGestures = p[Keys.SWIPE_GESTURES] ?: true,
                 reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
                 customKeypad = p[Keys.CUSTOM_KEYPAD] ?: true,
-                phoneticSearch = p[Keys.PHONETIC_SEARCH] ?: true,
                 autoMergeStatements = p[Keys.AUTO_MERGE] ?: false,
                 statementKeepCount = p[Keys.KEEP_COUNT] ?: 50,
-                dailyReminderTime = p[Keys.DAILY_REMINDER] ?: "21:00"
+                dailyReminderTime = p[Keys.DAILY_REMINDER] ?: "21:00",
+                dailyReminderEnabled = p[Keys.DAILY_REMINDER_ENABLED] ?: false,
+                dailyReminderHour = p[Keys.DAILY_REMINDER_HOUR] ?: 21,
+                dailyReminderMinute = p[Keys.DAILY_REMINDER_MINUTE] ?: 0,
+                biometricEnabled = p[Keys.BIOMETRIC_ENABLED] ?: false,
+                dashboardOrder = p[Keys.DASHBOARD_ORDER] ?: DEFAULT_DASHBOARD_ORDER
             )
             val next = transform(current)
             p[Keys.DARK_MODE] = next.darkMode
             p[Keys.PALETTE] = next.paletteKey
             p[Keys.INTENSITY] = next.themeIntensity
             p[Keys.FONT_PAIRING] = next.fontPairing
-            p[Keys.MONO_NUMBERS] = next.monoNumbers
             p[Keys.LANGUAGE] = next.language
             p[Keys.NUMBER_LOCALE] = next.numberLocale
             p[Keys.CURRENCY] = next.currencyCode
-            p[Keys.WATERMARK] = next.showWatermark
             p[Keys.TRANSPARENT_POPUPS] = next.transparentPopups
             p[Keys.SHOW_REMINDERS] = next.showUpcomingReminders
             p[Keys.SHOW_TAG_CHART] = next.showTagChart
@@ -134,10 +140,14 @@ class PreferencesStore(private val context: Context) {
             p[Keys.SWIPE_GESTURES] = next.swipeGestures
             p[Keys.REDUCED_MOTION] = next.reducedMotion
             p[Keys.CUSTOM_KEYPAD] = next.customKeypad
-            p[Keys.PHONETIC_SEARCH] = next.phoneticSearch
             p[Keys.AUTO_MERGE] = next.autoMergeStatements
             p[Keys.KEEP_COUNT] = next.statementKeepCount
             p[Keys.DAILY_REMINDER] = next.dailyReminderTime
+            p[Keys.DAILY_REMINDER_ENABLED] = next.dailyReminderEnabled
+            p[Keys.DAILY_REMINDER_HOUR] = next.dailyReminderHour
+            p[Keys.DAILY_REMINDER_MINUTE] = next.dailyReminderMinute
+            p[Keys.BIOMETRIC_ENABLED] = next.biometricEnabled
+            p[Keys.DASHBOARD_ORDER] = next.dashboardOrder
         }
     }
 }

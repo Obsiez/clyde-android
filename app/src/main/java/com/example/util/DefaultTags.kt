@@ -109,8 +109,8 @@ val MFS_PRESETS = listOf(
     MfsPreset("Nagad", "#F7941D", 11),
     MfsPreset("Rocket", "#8C3494", 12),
     MfsPreset("Upay", "#0066B3", 11),
+    MfsPreset("Tap", "#00AEEF", 11),
     MfsPreset("mCash", "#00A651", 11),
-    MfsPreset("gpay", "#4285F4", 11),
     MfsPreset("Other", "#7C73F6", null)
 )
 
