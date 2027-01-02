@@ -193,7 +193,8 @@ class LedgerRepository(
         photoUrl: String,
         accountType: String,
         billingDay: Long,
-        linkedSmsSender: String
+        linkedSmsSender: String,
+        smsMode: String = "verify"
     ): Result<String> {
         var path = "users/unknown/customers"
         return try {
@@ -217,6 +218,7 @@ class LedgerRepository(
                 "accountType" to if (accountType == "credit_card") "credit_card" else "standard",
                 "billingDay" to billingDay.coerceIn(1L, 31L),
                 "linkedSmsSender" to linkedSmsSender.trim().take(60),
+                "smsMode" to if (smsMode == "auto") "auto" else "verify",
                 "sortOrder" to nowMs,
                 "lastActivityAt" to nowMs,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -335,7 +337,8 @@ class LedgerRepository(
         newAmount: Double,
         newDescription: String,
         newTag: String,
-        newDate: String
+        newDate: String,
+        newTimestampMs: Long = oldTx.timestampMs
     ): Result<Unit> {
         var path = "users/unknown/transactions/${oldTx.id}"
         return try {
@@ -370,6 +373,7 @@ class LedgerRepository(
                     "description" to newDescription.trim().take(500),
                     "tag" to newTag.trim().ifEmpty { "General" }.take(60),
                     "date" to newDate,
+                    "timestampMs" to newTimestampMs,
                     "edited" to true,
                     "editedAt" to nowMs,
                     "auditHistory" to newHistory,

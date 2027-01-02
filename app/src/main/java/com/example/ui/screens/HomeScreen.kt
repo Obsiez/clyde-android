@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,17 +20,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -84,7 +90,7 @@ import com.example.util.todayIsoDate
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-private val DEFAULT_DASHBOARD_KEYS = listOf(
+internal val DEFAULT_DASHBOARD_KEYS = listOf(
     "daily_pulse",
     "insights",
     "tag_intelligence",
@@ -92,7 +98,7 @@ private val DEFAULT_DASHBOARD_KEYS = listOf(
     "today"
 )
 
-private fun dashboardSectionLabel(key: String): String = when (key) {
+internal fun dashboardSectionLabel(key: String): String = when (key) {
     "daily_pulse" -> "Daily Pulse"
     "insights" -> "Insights"
     "tag_intelligence" -> "Category Breakdown"
@@ -101,7 +107,7 @@ private fun dashboardSectionLabel(key: String): String = when (key) {
     else -> key
 }
 
-private fun parseDashboardOrder(raw: String): List<String> {
+internal fun parseDashboardOrder(raw: String): List<String> {
     val parsed = raw.split(",").map { it.trim() }.filter { it in DEFAULT_DASHBOARD_KEYS }.distinct()
     return parsed + DEFAULT_DASHBOARD_KEYS.filterNot { it in parsed }
 }
@@ -175,7 +181,6 @@ fun HomeScreen(
     val customTags = remember(tagConfig) { tagConfig?.customTags.orEmpty().map(::mapToCustomTag) }
     val activeReminders = remember(reminders) { reminders.filter { it.active }.take(3) }
     var chartType by remember { mutableStateOf("due") }
-    var showArrangeSheet by remember { mutableStateOf(false) }
     val sectionOrder = remember(prefs.dashboardOrder) { parseDashboardOrder(prefs.dashboardOrder) }
 
     val tagSlices = remember(transactions, chartType) {
@@ -332,7 +337,7 @@ fun HomeScreen(
         }
 
         // 3. Optional Quiet Reminder Whisper Strip (recessed well)
-        if (prefs.showUpcomingReminders && activeReminders.isNotEmpty()) {
+        if (activeReminders.isNotEmpty()) {
             item {
                 val r = activeReminders.first()
                 Row(
@@ -364,38 +369,6 @@ fun HomeScreen(
                         contentDescription = "Open reminders",
                         tint = ext.accent,
                         modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        // Quiet Arrange trigger for the 5 customizable dashboard sections
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Row(
-                    modifier = Modifier
-                        .neuRaised(cornerRadius = 18.dp, offset = 2.dp, blur = 6.dp, isCircle = true)
-                        .clip(CircleShape)
-                        .clickable { showArrangeSheet = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("home_arrange_btn"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        SolarIcons.GripVertical,
-                        contentDescription = null,
-                        tint = ext.accent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "Arrange",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -609,24 +582,22 @@ fun HomeScreen(
                     }
                 }
 
-                "tag_intelligence" -> if (prefs.showTagChart) {
-                    item(key = "section_tag_intelligence") {
-                        ClydeCard(cornerRadius = 32.dp, contentPadding = 24.dp) {
-                            Text(
-                                "Category Breakdown",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            NeuSegmentedToggle(
-                                options = listOf("due" to "Dues", "payment" to "Payments"),
-                                selectedKey = chartType,
-                                onSelect = { chartType = it },
-                                activeColor = if (chartType == "payment") ext.positive else ext.accent
-                            )
-                            Spacer(Modifier.height(24.dp))
-                            TagDonutChart(slices = tagSlices, currencyCode = prefs.currencyCode)
-                        }
+                "tag_intelligence" -> item(key = "section_tag_intelligence") {
+                    ClydeCard(cornerRadius = 32.dp, contentPadding = 24.dp) {
+                        Text(
+                            "Category Breakdown",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        NeuSegmentedToggle(
+                            options = listOf("due" to "Dues", "payment" to "Payments"),
+                            selectedKey = chartType,
+                            onSelect = { chartType = it },
+                            activeColor = if (chartType == "payment") ext.positive else ext.accent
+                        )
+                        Spacer(Modifier.height(24.dp))
+                        TagDonutChart(slices = tagSlices, currencyCode = prefs.currencyCode)
                     }
                 }
 
@@ -720,20 +691,10 @@ fun HomeScreen(
         }
     }
 
-    if (showArrangeSheet) {
-        DashboardOrderSheet(
-            initialOrder = sectionOrder,
-            onDismiss = { showArrangeSheet = false },
-            onSave = { newOrder ->
-                onUpdateDashboardOrder(newOrder.joinToString(","))
-                showArrangeSheet = false
-            }
-        )
-    }
 }
 
 @Composable
-private fun DashboardOrderSheet(
+fun DashboardOrderSheet(
     initialOrder: List<String>,
     onDismiss: () -> Unit,
     onSave: (List<String>) -> Unit
@@ -744,8 +705,13 @@ private fun DashboardOrderSheet(
     var order by remember(initialOrder) { mutableStateOf(initialOrder) }
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    val currentOrder by rememberUpdatedState(order)
+    val isDraggingAny = draggingKey != null
 
-    ClydeFloatingSheet(onDismiss = onDismiss) {
+    ClydeFloatingSheet(
+        onDismiss = onDismiss,
+        isDragLocked = isDraggingAny
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -770,7 +736,33 @@ private fun DashboardOrderSheet(
                 }
             }
 
+            val listState = rememberLazyListState()
+            val edgeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
+            val scrollStepPx = remember(density) { with(density) { 9.dp.toPx() } }
+            LaunchedEffect(draggingKey) {
+                val activeKey = draggingKey ?: return@LaunchedEffect
+                while (true) {
+                    val activeInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == activeKey }
+                    if (activeInfo != null) {
+                        val top = activeInfo.offset + dragOffset
+                        val bottom = top + activeInfo.size
+                        val vpStart = listState.layoutInfo.viewportStartOffset
+                        val vpEnd = listState.layoutInfo.viewportEndOffset
+                        when {
+                            top < vpStart + edgeThresholdPx && listState.canScrollBackward -> {
+                                listState.scrollBy(-scrollStepPx)
+                            }
+                            bottom > vpEnd - edgeThresholdPx && listState.canScrollForward -> {
+                                listState.scrollBy(scrollStepPx)
+                            }
+                        }
+                    }
+                    kotlinx.coroutines.delay(16L)
+                }
+            }
+
             LazyColumn(
+                state = listState,
                 modifier = Modifier.heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -793,42 +785,50 @@ private fun DashboardOrderSheet(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .pointerInput(key, order) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = {
-                                            draggingKey = key
-                                            dragOffset = 0f
-                                        },
-                                        onDragEnd = {
-                                            draggingKey = null
-                                            dragOffset = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggingKey = null
-                                            dragOffset = 0f
-                                        },
-                                        onVerticalDrag = { change, delta ->
-                                            change.consume()
-                                            dragOffset += delta
-                                            val currentIdx = order.indexOf(key)
-                                            if (currentIdx != -1) {
-                                                if (dragOffset > rowSwapPx && currentIdx < order.lastIndex) {
-                                                    order = order.toMutableList().apply {
-                                                        val moved = removeAt(currentIdx)
-                                                        add(currentIdx + 1, moved)
+                                .size(44.dp)
+                                .pointerInput(key) {
+                                    try {
+                                        detectVerticalDragGestures(
+                                            onDragStart = {
+                                                draggingKey = key
+                                                dragOffset = 0f
+                                            },
+                                            onDragEnd = {
+                                                draggingKey = null
+                                                dragOffset = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggingKey = null
+                                                dragOffset = 0f
+                                            },
+                                            onVerticalDrag = { change, delta ->
+                                                change.consume()
+                                                dragOffset += delta
+                                                val list = currentOrder
+                                                val currentIdx = list.indexOf(key)
+                                                if (currentIdx != -1) {
+                                                    if (dragOffset > rowSwapPx && currentIdx < list.lastIndex) {
+                                                        order = list.toMutableList().apply {
+                                                            val moved = removeAt(currentIdx)
+                                                            add(currentIdx + 1, moved)
+                                                        }
+                                                        dragOffset -= rowSwapPx
+                                                    } else if (dragOffset < -rowSwapPx && currentIdx > 0) {
+                                                        order = list.toMutableList().apply {
+                                                            val moved = removeAt(currentIdx)
+                                                            add(currentIdx - 1, moved)
+                                                        }
+                                                        dragOffset += rowSwapPx
                                                     }
-                                                    dragOffset -= rowSwapPx
-                                                } else if (dragOffset < -rowSwapPx && currentIdx > 0) {
-                                                    order = order.toMutableList().apply {
-                                                        val moved = removeAt(currentIdx)
-                                                        add(currentIdx - 1, moved)
-                                                    }
-                                                    dragOffset += rowSwapPx
                                                 }
                                             }
+                                        )
+                                    } finally {
+                                        if (draggingKey == key) {
+                                            draggingKey = null
+                                            dragOffset = 0f
                                         }
-                                    )
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -872,7 +872,9 @@ fun TransactionRowCard(
     customTags: List<CustomTagDef> = emptyList(),
     showAccountName: Boolean = true,
     onClick: () -> Unit,
-    trailing: @Composable (() -> Unit)? = null
+    contentPadding: Dp = 18.dp,
+    trailing: @Composable (() -> Unit)? = null,
+    footer: @Composable (() -> Unit)? = null
 ) {
     val ext = LocalClydeColors.current
     val tagDef = (customTags + DEFAULT_DUE_TAGS + DEFAULT_PAYMENT_TAGS).firstOrNull {
@@ -884,10 +886,10 @@ fun TransactionRowCard(
     val subtitleText = listOfNotNull(
         tx.customerName.takeIf { showAccountName && it.isNotBlank() },
         tx.description.takeIf { it.isNotBlank() },
-        formatTimeMs(tx.timestampMs).takeIf { it.isNotBlank() }
+        formatTimeMs(tx.timestampMs, prefs.use24Hour).takeIf { it.isNotBlank() }
     ).joinToString(" · ")
 
-    ClydeCard(cornerRadius = 26.dp, contentPadding = 18.dp, onClick = onClick) {
+    ClydeCard(cornerRadius = 26.dp, contentPadding = contentPadding, onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -948,6 +950,15 @@ fun TransactionRowCard(
                 color = if (tx.isPayment) ext.positive else MaterialTheme.colorScheme.onSurface
             )
             if (trailing != null) trailing()
+        }
+        if (footer != null) {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            )
+            Spacer(Modifier.height(6.dp))
+            footer()
         }
     }
 }

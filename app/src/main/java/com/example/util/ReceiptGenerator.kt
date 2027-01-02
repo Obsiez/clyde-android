@@ -7,12 +7,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import com.example.data.Customer
 import com.example.data.LedgerTransaction
 import com.example.data.ReminderItem
@@ -24,10 +25,57 @@ import java.io.FileOutputStream
 
 object ReceiptGenerator {
 
+    private fun drawAmountWithTaka(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        y: Float,
+        paint: Paint,
+        takaTypeface: Typeface,
+        alignRight: Boolean
+    ) {
+        if (!text.contains('৳')) {
+            paint.textAlign = if (alignRight) Paint.Align.RIGHT else Paint.Align.LEFT
+            canvas.drawText(text, x, y, paint)
+            return
+        }
+        val origTf = paint.typeface
+        val origAlign = paint.textAlign
+        paint.textAlign = Paint.Align.LEFT
+
+        val segments = mutableListOf<Pair<String, Boolean>>()
+        val buf = StringBuilder()
+        for (ch in text) {
+            if (ch == '৳') {
+                if (buf.isNotEmpty()) { segments += buf.toString() to false; buf.clear() }
+                segments += "৳" to true
+            } else {
+                buf.append(ch)
+            }
+        }
+        if (buf.isNotEmpty()) segments += buf.toString() to false
+
+        var totalWidth = 0f
+        segments.forEach { (s, isTaka) ->
+            paint.typeface = if (isTaka) takaTypeface else origTf
+            totalWidth += paint.measureText(s)
+        }
+        var curX = if (alignRight) x - totalWidth else x
+        segments.forEach { (s, isTaka) ->
+            paint.typeface = if (isTaka) takaTypeface else origTf
+            canvas.drawText(s, curX, y, paint)
+            curX += paint.measureText(s)
+        }
+        paint.typeface = origTf
+        paint.textAlign = origAlign
+    }
+
     /**
-     * Ultra-minimal, airy receipt card showing account summary and the last 5 transactions.
+     * Ultra-minimal flat receipt image with bundled Outfit/Inter/Hind Siliguri Light fonts.
+     * No outer nested card border, no decorative dots, and no duplicate branding.
      */
     fun generateReceiptBitmap(
+        context: Context,
         customer: Customer,
         transactions: List<LedgerTransaction>,
         currencyCode: String,
@@ -35,133 +83,153 @@ object ReceiptGenerator {
         darkTheme: Boolean
     ): Bitmap {
         val width = 1080
-        val shownTx = transactions.sortedByDescending { it.timestampMs }.take(5)
-        val rowHeight = 108
-        val height = 650 + (if (shownTx.isEmpty()) 96 else shownTx.size * rowHeight) + 120
+        val shownTx = transactions.sortedByDescending { it.timestampMs }.take(6)
+        val rowHeight = 112
+        val padX = 88f
+        val height = 560 + (if (shownTx.isEmpty()) 110 else shownTx.size * rowHeight) + 96
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
 
-        val bg = if (darkTheme) Color.parseColor("#141720") else Color.parseColor("#F8F9FC")
-        val cardBg = if (darkTheme) Color.parseColor("#1D212D") else Color.parseColor("#FFFFFF")
-        val divider = if (darkTheme) Color.parseColor("#2A2F3F") else Color.parseColor("#EAECEF")
-        val textPrimary = if (darkTheme) Color.parseColor("#F4F6FA") else Color.parseColor("#11131A")
-        val textSecondary = if (darkTheme) Color.parseColor("#8F96A8") else Color.parseColor("#6B7280")
-        val accent = Color.parseColor("#7C73F6")
+        val bg = if (darkTheme) Color.parseColor("#13151C") else Color.parseColor("#FFFFFF")
+        val divider = if (darkTheme) Color.parseColor("#252936") else Color.parseColor("#EBECEF")
+        val textPrimary = if (darkTheme) Color.parseColor("#F3F5FA") else Color.parseColor("#11131A")
+        val textSecondary = if (darkTheme) Color.parseColor("#8C93A6") else Color.parseColor("#6E7484")
         val emerald = Color.parseColor("#10B981")
         val rose = Color.parseColor("#EF4444")
 
+        val outfit = ResourcesCompat.getFont(context, R.font.outfit) ?: Typeface.SANS_SERIF
+        val inter = ResourcesCompat.getFont(context, R.font.inter) ?: Typeface.SANS_SERIF
+        val hindLight = ResourcesCompat.getFont(context, R.font.hind_siliguri_medium) ?: inter
+
+        val boldDisplay = Typeface.create(outfit, Typeface.BOLD)
+        val medDisplay = Typeface.create(outfit, Typeface.NORMAL)
+        val bodyTf = Typeface.create(inter, Typeface.NORMAL)
+
         c.drawColor(bg)
-
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        val pad = 72f
 
-        // Subtle card frame
-        p.color = cardBg
-        c.drawRoundRect(RectF(pad, pad, width - pad, height - pad), 44f, 44f, p)
-
-        // Quiet minimalist header
-        p.color = textPrimary
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        p.textSize = 36f
-        p.letterSpacing = 0.14f
-        c.drawText("CLYDE", pad + 64f, pad + 92f, p)
-        p.letterSpacing = 0f
-
+        // Minimal top row: date on right, single crisp account header
         p.color = textSecondary
-        p.typeface = Typeface.DEFAULT
+        p.typeface = bodyTf
         p.textSize = 26f
         p.textAlign = Paint.Align.RIGHT
-        c.drawText(todayIsoDate(), width - pad - 64f, pad + 90f, p)
-        p.textAlign = Paint.Align.LEFT
+        c.drawText(formatCycleDateShort(todayIsoDate()), width - padX, 110f, p)
 
-        // Thin hairline
+        p.color = textPrimary
+        p.typeface = boldDisplay
+        p.textSize = 52f
+        p.textAlign = Paint.Align.LEFT
+        c.drawText(customer.name.take(22), padX, 122f, p)
+
+        val subLine = customer.phone.ifBlank { "Ledger Summary" }
+        p.color = textSecondary
+        p.typeface = bodyTf
+        p.textSize = 26f
+        c.drawText(subLine, padX, 168f, p)
+
+        // Clean hairline
         p.color = divider
         p.strokeWidth = 2f
-        c.drawLine(pad + 64f, pad + 132f, width - pad - 64f, pad + 132f, p)
+        c.drawLine(padX, 214f, width - padX, 214f, p)
 
-        // Account Name & Balance Hero
-        p.color = textPrimary
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        p.textSize = 46f
-        c.drawText(customer.name.take(24), pad + 64f, pad + 212f, p)
-
+        // Balance block
         p.color = textSecondary
-        p.typeface = Typeface.DEFAULT
-        p.textSize = 26f
-        val subLine = if (customer.isCreditCard) "Credit Card · Day ${customer.billingDay}" else customer.phone.ifBlank { "Account Statement" }
-        c.drawText(subLine, pad + 64f, pad + 258f, p)
-
-        p.color = textSecondary
+        p.typeface = bodyTf
         p.textSize = 24f
-        c.drawText("BALANCE DUE", pad + 64f, pad + 332f, p)
+        p.letterSpacing = 0.08f
+        c.drawText(
+            if (customer.outstandingDue < -0.01) "ADVANCE" else "BALANCE",
+            padX,
+            280f,
+            p
+        )
+        p.letterSpacing = 0f
 
-        p.color = if (customer.outstandingDue > 0.01) rose else emerald
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        p.textSize = 58f
-        c.drawText(formatMoney(customer.outstandingDue, currencyCode, localeKey), pad + 64f, pad + 398f, p)
+        p.color = when {
+            customer.outstandingDue > 0.01 -> rose
+            customer.outstandingDue < -0.01 -> emerald
+            else -> textPrimary
+        }
+        p.typeface = boldDisplay
+        p.textSize = 72f
+        drawAmountWithTaka(
+            c,
+            formatMoney(kotlin.math.abs(customer.outstandingDue), currencyCode, localeKey),
+            padX,
+            364f,
+            p,
+            hindLight,
+            false
+        )
 
-        // Divider before entries
-        var y = pad + 448f
+        var y = 424f
         p.color = divider
-        c.drawLine(pad + 64f, y, width - pad - 64f, y, p)
-        y += 58f
+        p.strokeWidth = 2f
+        c.drawLine(padX, y, width - padX, y, p)
+        y += 66f
 
         p.color = textSecondary
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        p.typeface = bodyTf
         p.textSize = 22f
         p.letterSpacing = 0.08f
-        c.drawText("LAST ${shownTx.size.coerceAtLeast(1)} ENTRIES", pad + 64f, y, p)
+        c.drawText("RECENT ACTIVITY", padX, y, p)
         p.letterSpacing = 0f
-        y += 38f
+        y += 40f
 
         if (shownTx.isEmpty()) {
             p.color = textSecondary
-            p.typeface = Typeface.DEFAULT
+            p.typeface = bodyTf
             p.textSize = 28f
-            c.drawText("No transactions recorded yet.", pad + 64f, y + 36f, p)
+            c.drawText("No entries recorded yet.", padX, y + 40f, p)
         } else {
             shownTx.forEachIndexed { idx, tx ->
                 val title = tx.tag.ifBlank { if (tx.isPayment) "Payment" else "Due" }
-                val meta = if (tx.description.isNotBlank()) "${tx.date} · ${tx.description.take(26)}" else tx.date
+                val meta = if (tx.description.isNotBlank()) {
+                    "${formatCycleDateShort(tx.date)} · ${tx.description.take(28)}"
+                } else formatCycleDateShort(tx.date)
 
                 p.color = textPrimary
-                p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                p.textSize = 30f
-                c.drawText(title.take(22), pad + 64f, y + 34f, p)
+                p.typeface = medDisplay
+                p.textSize = 31f
+                p.textAlign = Paint.Align.LEFT
+                c.drawText(title.take(24), padX, y + 36f, p)
 
                 p.color = textSecondary
-                p.typeface = Typeface.DEFAULT
-                p.textSize = 23f
-                c.drawText(meta, pad + 64f, y + 70f, p)
+                p.typeface = bodyTf
+                p.textSize = 24f
+                c.drawText(meta, padX, y + 72f, p)
 
-                p.color = if (tx.isPayment) emerald else textPrimary
-                p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                p.textSize = 30f
-                p.textAlign = Paint.Align.RIGHT
                 val sign = if (tx.isPayment) "+" else "−"
-                c.drawText("$sign${formatMoney(tx.amount, currencyCode, localeKey)}", width - pad - 64f, y + 48f, p)
-                p.textAlign = Paint.Align.LEFT
+                p.color = if (tx.isPayment) emerald else textPrimary
+                p.typeface = medDisplay
+                p.textSize = 31f
+                drawAmountWithTaka(
+                    c,
+                    "$sign${formatMoney(tx.amount, currencyCode, localeKey)}",
+                    width - padX,
+                    y + 52f,
+                    p,
+                    hindLight,
+                    true
+                )
 
                 y += rowHeight
                 if (idx < shownTx.lastIndex) {
                     p.color = divider
-                    p.alpha = 140
-                    c.drawLine(pad + 64f, y - 10f, width - pad - 64f, y - 10f, p)
-                    p.alpha = 255
+                    p.strokeWidth = 1.5f
+                    c.drawLine(padX, y - 10f, width - padX, y - 10f, p)
                 }
             }
         }
 
-        // Tiny quiet footer dot + tagline
-        p.color = accent
-        p.alpha = 160
-        c.drawCircle(width / 2f - 78f, height - pad - 44f, 5f, p)
-        p.alpha = 255
+        // Single understated footer line
         p.color = textSecondary
-        p.typeface = Typeface.DEFAULT
-        p.textSize = 22f
+        p.typeface = bodyTf
+        p.textSize = 21f
+        p.letterSpacing = 0.14f
         p.textAlign = Paint.Align.CENTER
-        c.drawText("CLYDE Receipt", width / 2f + 6f, height - pad - 36f, p)
+        c.drawText("CLYDE", width / 2f, height - 48f, p)
+        p.letterSpacing = 0f
 
         return bitmap
     }
@@ -179,10 +247,6 @@ object ReceiptGenerator {
         context.startActivity(Intent.createChooser(intent, "Share Receipt"))
     }
 
-    /**
-     * Saves the receipt image to the device Gallery under Pictures/CLYDE using MediaStore
-     * (zero storage permission needed on API 29+).
-     */
     fun saveReceiptToGallery(context: Context, bitmap: Bitmap, filename: String): Boolean {
         return try {
             val cleanName = "${filename}_${System.currentTimeMillis()}.png"

@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +60,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,17 +77,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.icons.SolarIcons
+import com.example.ui.theme.HindSiliguriFamily
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalClydeColors
 import com.example.ui.theme.neuFloatShadow
 import com.example.ui.theme.neuGlow
 import com.example.ui.theme.neuInset
 import com.example.ui.theme.neuRaised
-import com.example.ui.theme.styledCurrencyAnnotated
 import com.example.util.QrCodeGenerator
 import com.example.util.splitMoney
 import kotlin.math.PI
@@ -146,12 +153,36 @@ fun ClydeCard(
 @Composable
 fun ClydeFloatingSheet(
     onDismiss: () -> Unit,
+    isDragLocked: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = LocalClydeColors.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val lockedState by rememberUpdatedState(isDragLocked)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            !lockedState || target != SheetValue.Hidden
+        }
+    )
+    val dragGuard = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (lockedState) available else Offset.Zero
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = if (lockedState) available else Offset.Zero
+
+            override suspend fun onPreFling(available: Velocity): Velocity =
+                if (lockedState) available else Velocity.Zero
+        }
+    }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            if (!lockedState) onDismiss()
+        },
         sheetState = sheetState,
         containerColor = Color.Transparent,
         scrimColor = Color.Black.copy(alpha = if (ext.isDark) 0.56f else 0.34f),
@@ -161,6 +192,7 @@ fun ClydeFloatingSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .nestedScroll(dragGuard)
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = 14.dp)
@@ -422,16 +454,8 @@ fun NeuSwitch(
                     surfaceColor = if (checked) accent else ext.neuSurfaceAlt,
                     rimBorder = false,
                     isCircle = true
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(if (checked) Color.White else ext.inkTertiary.copy(alpha = 0.45f))
-            )
-        }
+                )
+        )
     }
 }
 
@@ -708,7 +732,29 @@ fun RadialArcGauge(
 }
 
 /**
- * Single-line currency Text that styles ONLY '৳' in Hind Siliguri and auto-shrinks to prevent truncation.
+ * Splits a currency string into sequential glyph runs so '৳' is ALWAYS rendered
+ * in a dedicated sibling Text composable (Hind Siliguri Light).
+ * Prevents Compose MultiParagraph mixed-font wrapping / vertical stacking.
+ */
+internal fun splitTakaRuns(input: String): List<Pair<String, Boolean>> {
+    if (!input.contains('৳')) return listOf(input to false)
+    val out = ArrayList<Pair<String, Boolean>>(3)
+    val buf = StringBuilder()
+    for (ch in input) {
+        if (ch == '৳') {
+            if (buf.isNotEmpty()) { out.add(buf.toString() to false); buf.clear() }
+            out.add("৳" to true)
+        } else {
+            buf.append(ch)
+        }
+    }
+    if (buf.isNotEmpty()) out.add(buf.toString() to false)
+    return out
+}
+
+/**
+ * Single-line currency readout that isolates '৳' into its own sibling Text (Hind Siliguri Light)
+ * inside a baseline-aligned Row so mixed-font wrapping is impossible.
  */
 @Composable
 fun MoneyText(
@@ -721,33 +767,31 @@ fun MoneyText(
 ) {
     val ext = LocalClydeColors.current
     val baseFamily: FontFamily = if (ext.monoNumbers) JetBrainsMonoFamily else ext.displayFont
-    var scaleFactor by remember(text, fontSize) { mutableFloatStateOf(1f) }
-    val effectiveSize = fontSize * scaleFactor
+    val runs = remember(text) { splitTakaRuns(text) }
 
-    Text(
-        text = styledCurrencyAnnotated(
-            text = text,
-            baseFamily = baseFamily,
-            fontSize = effectiveSize,
-            fontWeight = fontWeight,
-            color = color,
-            letterSpacing = letterSpacing
-        ),
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
-        onTextLayout = { result ->
-            if ((result.didOverflowWidth || result.hasVisualOverflow) && scaleFactor > 0.62f) {
-                scaleFactor *= 0.90f
-            }
-        },
-        modifier = modifier
-    )
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        runs.forEach { (segment, isTaka) ->
+            Text(
+                text = segment,
+                fontFamily = if (isTaka) HindSiliguriFamily else baseFamily,
+                fontSize = fontSize,
+                fontWeight = if (isTaka) FontWeight.Medium else fontWeight,
+                color = color,
+                letterSpacing = if (isTaka) 0.sp else letterSpacing,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip
+            )
+        }
+    }
 }
 
 /**
- * Bold tabular currency display with Hind Siliguri specifically for '৳',
- * bold integer / softer decimals, and dynamic shrink-to-fit so values never show "...".
+ * Bold tabular currency display with Hind Siliguri Light specifically for '৳',
+ * rendered via sibling Text runs in a Row so digits never wrap under the symbol.
  */
 @Composable
 fun HeroAmountText(
@@ -764,50 +808,49 @@ fun HeroAmountText(
     }
     val fontFamily = if (ext.monoNumbers) JetBrainsMonoFamily else ext.displayFont
     val totalLen = whole.length + decimals.length
-    val baseSize = when {
+    val adjustedSize = when {
         totalLen >= 13 -> fontSize * 0.72f
         totalLen >= 11 -> fontSize * 0.80f
         totalLen >= 9 -> fontSize * 0.88f
         else -> fontSize
     }
-    var fitScale by remember(whole, decimals, fontSize) { mutableFloatStateOf(1f) }
-    val adjustedSize = baseSize * fitScale
+    val wholeRuns = remember(whole) { splitTakaRuns(whole) }
 
-    val wholeAnnotated = styledCurrencyAnnotated(
-        text = whole,
-        baseFamily = fontFamily,
-        fontSize = adjustedSize,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        letterSpacing = (-0.9).sp
-    )
-    val decAnnotated = if (decimals.isNotEmpty()) {
-        styledCurrencyAnnotated(
-            text = decimals,
-            baseFamily = fontFamily,
-            fontSize = adjustedSize * 0.68f,
-            fontWeight = FontWeight.Medium,
-            color = color.copy(alpha = 0.54f),
-            letterSpacing = (-0.3).sp
-        )
-    } else null
-
-    val combined = remember(wholeAnnotated, decAnnotated) {
-        wholeAnnotated + (decAnnotated ?: AnnotatedString(""))
-    }
-
-    Text(
-        text = combined,
+    Row(
         modifier = modifier,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
-        onTextLayout = { result ->
-            if ((result.didOverflowWidth || result.hasVisualOverflow) && fitScale > 0.58f) {
-                fitScale *= 0.90f
-            }
+        verticalAlignment = Alignment.Bottom
+    ) {
+        wholeRuns.forEach { (segment, isTaka) ->
+            Text(
+                text = segment,
+                fontFamily = if (isTaka) HindSiliguriFamily else fontFamily,
+                fontSize = adjustedSize,
+                fontWeight = if (isTaka) FontWeight.Medium else FontWeight.Bold,
+                color = color,
+                letterSpacing = if (isTaka) 0.sp else (-0.9).sp,
+                lineHeight = adjustedSize * 1.05f,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.alignByBaseline()
+            )
         }
-    )
+        if (decimals.isNotEmpty()) {
+            Text(
+                text = decimals,
+                fontFamily = fontFamily,
+                fontSize = adjustedSize * 0.68f,
+                fontWeight = FontWeight.Medium,
+                color = color.copy(alpha = 0.54f),
+                letterSpacing = (-0.3).sp,
+                lineHeight = adjustedSize * 0.76f,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.alignByBaseline()
+            )
+        }
+    }
 }
 
 /**
@@ -946,13 +989,6 @@ fun SlideToConfirmBar(
             modifier = Modifier
                 .offset { IntOffset(animatedPx.roundToInt(), 0) }
                 .size(thumbSizeDp)
-                .neuGlow(
-                    glowColor = if (enabled) thumbColor else Color.Transparent,
-                    offsetY = 3.dp,
-                    blur = 12.dp,
-                    alpha = 0.45f,
-                    isCircle = true
-                )
                 .clip(CircleShape)
                 .background(if (enabled) thumbColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                 .pointerInput(enabled, maxOffsetPx) {
@@ -1130,13 +1166,22 @@ fun ClydeEmptyState(
             .padding(vertical = 32.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_empty_ledger),
-            contentDescription = title,
-            modifier = Modifier
-                .size(width = 188.dp, height = 122.dp),
-            contentScale = ContentScale.Fit
-        )
+        val isPreview = LocalInspectionMode.current
+        if (isPreview) {
+            Image(
+                painter = painterResource(id = R.drawable.img_empty_ledger),
+                contentDescription = title,
+                modifier = Modifier.size(width = 188.dp, height = 126.dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            AsyncImage(
+                model = R.drawable.img_empty_ledger,
+                contentDescription = title,
+                modifier = Modifier.size(width = 188.dp, height = 126.dp),
+                contentScale = ContentScale.Fit
+            )
+        }
         Spacer(Modifier.height(18.dp))
         Text(
             text = title,

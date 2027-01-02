@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -70,6 +71,7 @@ import com.example.ui.components.ClydePillButton
 import com.example.ui.components.MoneyText
 import com.example.ui.components.NeuSegmentedToggle
 import com.example.ui.components.PhotoCropDialog
+import com.example.ui.components.SmsSenderPickerDialog
 import com.example.ui.icons.SolarIcons
 import com.example.ui.theme.LocalClydeColors
 import com.example.ui.theme.neuInset
@@ -83,7 +85,7 @@ import com.example.util.isValidPhone
 fun CustomersScreen(
     prefs: AppPreferences,
     customers: List<Customer>,
-    onAddCustomer: (String, String, String, String, Long, String) -> Unit,
+    onAddCustomer: (String, String, String, String, Long, String, String) -> Unit,
     onOpenCustomerDetail: (Customer) -> Unit,
     onTogglePin: (Customer) -> Unit,
     onSoftDelete: (Customer) -> Unit,
@@ -313,35 +315,31 @@ fun CustomersScreen(
                     )
                 }
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                    if (prefs.swipeGestures) {
-                        val dismissState = rememberSwipeToDismissBoxState(
-                            confirmValueChange = { value ->
-                                if (value == SwipeToDismissBoxValue.EndToStart) {
-                                    deleteTarget = cust
-                                    false
-                                } else false
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { value ->
+                            if (value == SwipeToDismissBoxValue.EndToStart) {
+                                deleteTarget = cust
+                                false
+                            } else false
+                        }
+                    )
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        enableDismissFromStartToEnd = false,
+                        backgroundContent = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(ext.dangerSoft)
+                                    .padding(end = 24.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Icon(SolarIcons.Trash, "Move to Trash", tint = ext.danger)
                             }
-                        )
-                        SwipeToDismissBox(
-                            state = dismissState,
-                            enableDismissFromStartToEnd = false,
-                            backgroundContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(28.dp))
-                                        .background(ext.dangerSoft)
-                                        .padding(end = 24.dp),
-                                    contentAlignment = Alignment.CenterEnd
-                                ) {
-                                    Icon(SolarIcons.Trash, "Move to Trash", tint = ext.danger)
-                                }
-                            },
-                            content = { cardContent() }
-                        )
-                    } else {
-                        cardContent()
-                    }
+                        },
+                        content = { cardContent() }
+                    )
                 }
             }
         }
@@ -350,8 +348,8 @@ fun CustomersScreen(
     if (showAddSheet) {
         AddCustomerSheet(
             onDismiss = { showAddSheet = false },
-            onSave = { name, phone, photoUri, type, billingDay, smsSender ->
-                onAddCustomer(name, phone, photoUri, type, billingDay, smsSender)
+            onSave = { name, phone, photoUri, type, billingDay, smsSender, smsMode ->
+                onAddCustomer(name, phone, photoUri, type, billingDay, smsSender, smsMode)
                 showAddSheet = false
             },
             onNotify = onNotify
@@ -502,10 +500,15 @@ private fun CustomerRowCard(
                     .height(42.dp)
                     .neuInset(cornerRadius = 21.dp, offset = 2.dp, blur = 5.dp, isCircle = true)
                     .clip(CircleShape)
-                    .clickable(onClick = onCall),
+                    .clickable(onClick = if (customer.isCreditCard) onClick else onCall),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Call", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                Text(
+                    if (customer.isCreditCard) "Ledger" else "Call",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -514,7 +517,7 @@ private fun CustomerRowCard(
 @Composable
 fun AddCustomerSheet(
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, Long, String) -> Unit,
+    onSave: (String, String, String, String, Long, String, String) -> Unit,
     onNotify: (String) -> Unit = {}
 ) {
     val ext = LocalClydeColors.current
@@ -524,8 +527,10 @@ fun AddCustomerSheet(
     var phone by remember { mutableStateOf("") }
     var photoUri by remember { mutableStateOf("") }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
-    var billingDay by remember { mutableStateOf("15") }
+    var billingDay by remember { mutableStateOf("") }
     var smsSender by remember { mutableStateOf("") }
+    var smsMode by remember { mutableStateOf("verify") }
+    var showSmsPicker by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) pendingCropUri = uri
@@ -536,6 +541,15 @@ fun AddCustomerSheet(
             phone = picked.phone
             if (name.isBlank() && picked.name.isNotBlank()) name = picked.name
             if (picked.photoUri.isNotBlank()) photoUri = picked.photoUri
+        }
+    }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        try {
+            contactPicker.launch(ContactPickerHelper.buildPhonePickIntent())
+        } catch (_: Exception) {
+            onNotify("Contacts app unavailable")
         }
     }
 
@@ -593,49 +607,87 @@ fun AddCustomerSheet(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(if (accountType == "credit_card") "Card Name (e.g. City Bank Amex)" else "Customer Name") },
+                label = { Text(if (accountType == "credit_card") "Card Name" else "Customer Name") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth().testTag("new_customer_name_input")
             )
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { phone = it },
-                label = { Text("Phone Number") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                trailingIcon = {
-                    androidx.compose.material3.IconButton(onClick = {
-                        try {
-                            contactPicker.launch(ContactPickerHelper.buildPhonePickIntent())
-                        } catch (_: Exception) {
-                            onNotify("Contacts app unavailable")
+            if (accountType != "credit_card") {
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Phone Number") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = {
+                            if (ContactPickerHelper.hasContactsPermission(context)) {
+                                try {
+                                    contactPicker.launch(ContactPickerHelper.buildPhonePickIntent())
+                                } catch (_: Exception) {
+                                    onNotify("Contacts app unavailable")
+                                }
+                            } else {
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        }) {
+                            Icon(SolarIcons.User, "Pick from contacts", tint = ext.accent, modifier = Modifier.size(19.dp))
                         }
-                    }) {
-                        Icon(SolarIcons.Users, "Pick from contacts", tint = ext.accent, modifier = Modifier.size(19.dp))
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("new_customer_phone_input")
+                )
+            } else {
+                OutlinedTextField(
+                    value = billingDay,
+                    onValueChange = { billingDay = it.filter { ch -> ch.isDigit() }.take(2) },
+                    label = { Text("Billing Day") },
+                    placeholder = { Text("1-31") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neuRaised(cornerRadius = 20.dp, offset = 3.dp, blur = 7.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { showSmsPicker = true }
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Linked Bank SMS Sender",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = smsSender.ifBlank { "Tap to scan SMS inbox" },
+                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                                fontWeight = if (smsSender.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (smsSender.isNotBlank()) MaterialTheme.colorScheme.onSurface else ext.inkTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(SolarIcons.Sms, "Pick SMS sender", tint = ext.accent, modifier = Modifier.size(21.dp))
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth().testTag("new_customer_phone_input")
-            )
-            if (accountType == "credit_card") {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = billingDay,
-                        onValueChange = { billingDay = it.filter { ch -> ch.isDigit() }.take(2) },
-                        label = { Text("Billing Day") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = smsSender,
-                        onValueChange = { smsSender = it },
-                        label = { Text("SMS Sender") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.weight(1f)
+                }
+                if (smsSender.isNotBlank()) {
+                    NeuSegmentedToggle(
+                        options = listOf("verify" to "Verify", "auto" to "Auto"),
+                        selectedKey = smsMode,
+                        onSelect = { smsMode = it }
                     )
                 }
             }
@@ -644,12 +696,34 @@ fun AddCustomerSheet(
                 text = "Create Account",
                 enabled = name.isNotBlank(),
                 onClick = {
-                    onSave(name, phone, photoUri, accountType, billingDay.toLongOrNull()?.coerceIn(1L, 31L) ?: 15L, smsSender)
+                    val savedPhone = if (accountType == "credit_card") "" else phone
+                    onSave(
+                        name,
+                        savedPhone,
+                        photoUri,
+                        accountType,
+                        billingDay.toLongOrNull()?.coerceIn(1L, 31L) ?: 1L,
+                        smsSender.trim(),
+                        smsMode
+                    )
                 },
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "save_customer_btn"
             )
         }
+    }
+
+    if (showSmsPicker) {
+        SmsSenderPickerDialog(
+            initialSender = smsSender,
+            initialMode = smsMode,
+            onDismiss = { showSmsPicker = false },
+            onSelected = { sender, mode ->
+                smsSender = sender
+                smsMode = mode
+                showSmsPicker = false
+            }
+        )
     }
 
     pendingCropUri?.let { uri ->

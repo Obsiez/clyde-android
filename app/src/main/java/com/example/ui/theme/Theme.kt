@@ -68,7 +68,7 @@ val LocalClydeColors = staticCompositionLocalOf {
         neuRim = LightNeuRim,
         isDark = false,
         monoNumbers = false,
-        displayFont = BricolageGrotesqueFamily
+        displayFont = OutfitFamily
     )
 }
 

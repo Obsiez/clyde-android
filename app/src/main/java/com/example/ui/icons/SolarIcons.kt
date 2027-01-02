@@ -94,6 +94,16 @@ object SolarIcons {
         }
     }
 
+    val User: ImageVector by lazy {
+        solar("User") {
+            moveTo(12f, 6.2f)
+            arcTo(3.6f, 3.6f, 0f, true, true, 11.99f, 6.2f)
+            moveTo(4.8f, 19.6f)
+            curveTo(4.8f, 15.8f, 8.0f, 13.8f, 12f, 13.8f)
+            curveTo(16.0f, 13.8f, 19.2f, 15.8f, 19.2f, 19.6f)
+        }
+    }
+
     val Users: ImageVector by lazy {
         solar("Users") {
             // Primary circle head
@@ -740,5 +750,86 @@ object SolarIcons {
             curveTo(8.8f, 15.2f, 8.2f, 17.1f, 7.2f, 18.9f)
         }
     }
+
+    val LayoutGrid: ImageVector by lazy {
+        solar("LayoutGrid") {
+            // Top-left card
+            moveTo(4f, 6.2f)
+            curveTo(4f, 4.9f, 4.9f, 4f, 6.2f, 4f)
+            horizontalLineTo(9.2f)
+            curveTo(10.4f, 4f, 11.2f, 4.9f, 11.2f, 6.2f)
+            verticalLineTo(9.2f)
+            curveTo(11.2f, 10.4f, 10.4f, 11.2f, 9.2f, 11.2f)
+            horizontalLineTo(6.2f)
+            curveTo(4.9f, 11.2f, 4f, 10.4f, 4f, 9.2f)
+            close()
+            // Top-right wide card
+            moveTo(13.8f, 6.2f)
+            curveTo(13.8f, 4.9f, 14.6f, 4f, 15.8f, 4f)
+            horizontalLineTo(18f)
+            curveTo(19.2f, 4f, 20f, 4.9f, 20f, 6.2f)
+            verticalLineTo(11.6f)
+            curveTo(20f, 12.8f, 19.2f, 13.6f, 18f, 13.6f)
+            horizontalLineTo(15.8f)
+            curveTo(14.6f, 13.6f, 13.8f, 12.8f, 13.8f, 11.6f)
+            close()
+            // Bottom-left tall card
+            moveTo(4f, 15.8f)
+            curveTo(4f, 14.6f, 4.9f, 13.8f, 6.2f, 13.8f)
+            horizontalLineTo(9.2f)
+            curveTo(10.4f, 13.8f, 11.2f, 14.6f, 11.2f, 15.8f)
+            verticalLineTo(18f)
+            curveTo(11.2f, 19.2f, 10.4f, 20f, 9.2f, 20f)
+            horizontalLineTo(6.2f)
+            curveTo(4.9f, 20f, 4f, 19.2f, 4f, 18f)
+            close()
+            // Bottom-right square
+            moveTo(13.8f, 17.6f)
+            curveTo(13.8f, 16.6f, 14.6f, 16f, 15.6f, 16f)
+            horizontalLineTo(18.2f)
+            curveTo(19.2f, 16f, 20f, 16.6f, 20f, 17.6f)
+            verticalLineTo(18.4f)
+            curveTo(20f, 19.4f, 19.2f, 20f, 18.2f, 20f)
+            horizontalLineTo(15.6f)
+            curveTo(14.6f, 20f, 13.8f, 19.4f, 13.8f, 18.4f)
+            close()
+        }
+    }
+
+    val Layers: ImageVector by lazy {
+        solar("Layers") {
+            moveTo(12f, 3.8f)
+            lineTo(20.5f, 8.2f)
+            lineTo(12f, 12.6f)
+            lineTo(3.5f, 8.2f)
+            close()
+            moveTo(3.5f, 12.3f)
+            lineTo(12f, 16.7f)
+            lineTo(20.5f, 12.3f)
+            moveTo(3.5f, 16.2f)
+            lineTo(12f, 20.6f)
+            lineTo(20.5f, 16.2f)
+        }
+    }
+
+    val FileText: ImageVector by lazy {
+        solar("FileText") {
+            moveTo(6f, 4.5f)
+            curveTo(6f, 3.6f, 6.8f, 3f, 7.8f, 3f)
+            horizontalLineTo(14f)
+            lineTo(18.5f, 7.5f)
+            verticalLineTo(19.2f)
+            curveTo(18.5f, 20.2f, 17.7f, 21f, 16.7f, 21f)
+            horizontalLineTo(7.8f)
+            curveTo(6.8f, 21f, 6f, 20.2f, 6f, 19.2f)
+            close()
+            moveTo(13.8f, 3.2f)
+            verticalLineTo(7.8f)
+            horizontalLineTo(18.3f)
+            moveTo(9f, 12.2f); horizontalLineTo(15.2f)
+            moveTo(9f, 15.8f); horizontalLineTo(13.2f)
+        }
+    }
 }
+
 

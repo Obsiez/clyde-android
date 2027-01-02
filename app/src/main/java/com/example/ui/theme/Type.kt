@@ -22,8 +22,9 @@ val BricolageGrotesqueFamily = FontFamily(
 )
 
 val HindSiliguriFamily = FontFamily(
+    Font(R.font.hind_siliguri_light, FontWeight.Light),
     Font(R.font.hind_siliguri, FontWeight.Normal),
-    Font(R.font.hind_siliguri, FontWeight.Medium),
+    Font(R.font.hind_siliguri_medium, FontWeight.Medium),
     Font(R.font.hind_siliguri_semibold, FontWeight.SemiBold),
     Font(R.font.hind_siliguri_bold, FontWeight.Bold)
 )
@@ -56,11 +57,11 @@ val JetBrainsMonoFamily = FontFamily(
 )
 
 fun displayFontForPairing(fontPairing: String): FontFamily =
-    if (fontPairing == "classic") OutfitFamily else BricolageGrotesqueFamily
+    if (fontPairing == "bricolage") BricolageGrotesqueFamily else OutfitFamily
 
 /**
- * Renders text while routing ONLY the BDT taka symbol ('৳') through Hind Siliguri
- * for crisp glyph alignment and visual balance.
+ * Renders text while routing ONLY the BDT taka symbol ('৳') through Hind Siliguri Regular
+ * at the exact same fontSize as surrounding digits so weight & visual height stay balanced.
  */
 fun styledCurrencyAnnotated(
     text: String,
@@ -79,8 +80,8 @@ fun styledCurrencyAnnotated(
     )
     val takaStyle = SpanStyle(
         fontFamily = HindSiliguriFamily,
-        fontSize = fontSize * 0.98f,
-        fontWeight = fontWeight,
+        fontSize = fontSize,
+        fontWeight = FontWeight.Medium,
         color = color,
         letterSpacing = 0.sp
     )

@@ -190,9 +190,9 @@ fun signOutUser(
 private data class OnboardingSlide(val lead: String, val highlight: String, val tail: String, val subtitle: String)
 
 private val ONBOARDING_SLIDES = listOf(
-    OnboardingSlide("Calm ledger for ", "every due", ".", "Track customer balances, credit cards, and cash flow in one soft space."),
-    OnboardingSlide("Stay ahead of ", "billing cycles", ".", "Monitor unbilled spend, 1-tap settlements, and crisp shareable receipts."),
-    OnboardingSlide("Share payment ", "stash via QR", ".", "Keep mobile wallets and bank accounts ready in a single tap.")
+    OnboardingSlide("A quiet space for ", "every account", ".", "Track balances, schedules, and cash flow with calm clarity."),
+    OnboardingSlide("Clarity across ", "billing cycles", ".", "Review unbilled activity, record entries, and keep clean statements."),
+    OnboardingSlide("Organized details ", "ready to share", ".", "Present your wallets and bank details effortlessly via QR.")
 )
 
 @Composable
@@ -269,18 +269,7 @@ fun AuthScreen(
                     modifier = Modifier.offset(y = floatY.dp)
                 )
 
-                Spacer(Modifier.height(18.dp))
-
-                Text(
-                    text = "CLYDE",
-                    fontFamily = ext.displayFont,
-                    fontSize = 13.sp,
-                    letterSpacing = 7.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                )
-
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(30.dp))
 
                 AnimatedContent(
                     targetState = ONBOARDING_SLIDES[slideIdx],

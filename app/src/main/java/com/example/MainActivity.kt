@@ -11,10 +11,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -54,7 +61,11 @@ import com.example.ui.components.BiometricLockScreen
 import com.example.ui.components.FloatingNavItem
 import com.example.ui.components.FloatingNeuNavBar
 import com.example.ui.icons.SolarIcons
+import com.example.util.BankSmsHelper
+import com.example.util.DEFAULT_DUE_TAGS
+import com.example.util.DEFAULT_PAYMENT_TAGS
 import com.example.util.NotificationHelper
+import com.example.util.PendingSmsTx
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CustomerDetailScreen
@@ -197,6 +208,7 @@ private fun ClydeRootApp(prefsStore: PreferencesStore, prefs: AppPreferences) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClydeMainShell(
     viewModel: LedgerViewModel,
@@ -245,6 +257,61 @@ private fun ClydeMainShell(
 
     val ownerName = userSettings?.displayName?.ifBlank { "CLYDE" } ?: "CLYDE"
 
+    var pendingSmsQueue by remember { mutableStateOf<List<PendingSmsTx>>(emptyList()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun refreshAndDrainPendingSms() {
+        val queue = BankSmsHelper.getPendingQueue(context)
+        val autoReady = queue.filter { it.autoApproved }
+        val remaining = mutableListOf<PendingSmsTx>()
+        queue.forEach { item ->
+            if (item.autoApproved) {
+                val targetCust = customers.firstOrNull { it.id == item.customerId }
+                if (targetCust != null) {
+                    viewModel.addTransaction(
+                        customer = targetCust,
+                        type = item.type,
+                        amount = item.amount,
+                        description = listOfNotNull(
+                            item.merchant.takeIf { it.isNotBlank() },
+                            item.cardSuffix.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ").ifBlank { "Bank SMS (${item.sender})" },
+                        tag = "Card",
+                        customIcon = "card",
+                        date = item.dateIso
+                    )
+                    BankSmsHelper.removePending(context, item.id)
+                } else {
+                    remaining.add(item)
+                }
+            } else {
+                remaining.add(item)
+            }
+        }
+        if (autoReady.isNotEmpty()) {
+            pendingSmsQueue = BankSmsHelper.getPendingQueue(context).filterNot { it.autoApproved }
+        } else {
+            pendingSmsQueue = remaining
+        }
+    }
+
+    LaunchedEffect(customers) {
+        BankSmsHelper.syncLinkedCards(context, customers)
+        if (customers.isNotEmpty()) {
+            refreshAndDrainPendingSms()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, customers) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshAndDrainPendingSms()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var subScreen by remember { mutableStateOf(SubScreen.NONE) }
     var detailCustomerId by remember { mutableStateOf<String?>(null) }
@@ -277,7 +344,7 @@ private fun ClydeMainShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
         ) {
             if (customersState is UiState.Loading && transactions.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -323,15 +390,31 @@ private fun ClydeMainShell(
                                     archivedTransactions = archived,
                                     paymentStash = paymentStash,
                                     customTags = customTags,
+                                    pendingSmsItems = pendingSmsQueue.filter { it.customerId == cust.id },
+                                    onConfirmPendingSms = { item ->
+                                        viewModel.addTransaction(
+                                            customer = cust,
+                                            type = item.type,
+                                            amount = item.amount,
+                                            description = listOfNotNull(
+                                                item.merchant.takeIf { it.isNotBlank() },
+                                                item.cardSuffix.takeIf { it.isNotBlank() }
+                                            ).joinToString(" · ").ifBlank { "Bank SMS (${item.sender})" },
+                                            tag = "Card",
+                                            customIcon = "card",
+                                            date = item.dateIso
+                                        )
+                                        BankSmsHelper.removePending(context, item.id)
+                                        pendingSmsQueue = BankSmsHelper.getPendingQueue(context).filterNot { it.autoApproved }
+                                    },
+                                    onDismissPendingSms = { item ->
+                                        BankSmsHelper.removePending(context, item.id)
+                                        pendingSmsQueue = BankSmsHelper.getPendingQueue(context).filterNot { it.autoApproved }
+                                    },
                                     onBack = { subScreen = SubScreen.NONE },
                                     onTogglePin = { viewModel.togglePinCustomer(cust) },
                                     onUpdateCustomer = { viewModel.updateCustomerInfo(cust.id, it) },
                                     onOpenQuickEntry = { openQuickEntry(cust.id) },
-                                    onQuickSettle = { amt ->
-                                        viewModel.addTransaction(
-                                            cust, "payment", amt, "1-Tap Card Settlement", "Card", "card", com.example.util.todayIsoDate()
-                                        )
-                                    },
                                     onEditTx = viewModel::editTransaction,
                                     onDeleteTx = viewModel::deleteTransaction,
                                     onArchiveOld = viewModel::mergeCustomerStatements,
@@ -367,8 +450,8 @@ private fun ClydeMainShell(
                             AppTab.CUSTOMERS -> CustomersScreen(
                                 prefs = prefs,
                                 customers = customers,
-                                onAddCustomer = { name, phone, photo, type, day, sms ->
-                                    viewModel.addCustomer(name, phone, photo, type, day, sms)
+                                onAddCustomer = { name, phone, photo, type, day, sms, smsMode ->
+                                    viewModel.addCustomer(name, phone, photo, type, day, sms, smsMode)
                                 },
                                 onOpenCustomerDetail = { c ->
                                     detailCustomerId = c.id
@@ -402,6 +485,9 @@ private fun ClydeMainShell(
                                 reminders = reminders,
                                 tagConfig = tagConfig,
                                 onUpdatePrefs = viewModel::updatePrefs,
+                                onUpdateDashboardOrder = { order ->
+                                    viewModel.updatePrefs { it.copy(dashboardOrder = order) }
+                                },
                                 onUpdateDisplayName = viewModel::updateDisplayName,
                                 onSaveTags = viewModel::saveTagConfig,
                                 onRestoreCustomer = viewModel::restoreCustomer,
@@ -425,7 +511,7 @@ private fun ClydeMainShell(
                     .padding(bottom = if (subScreen == SubScreen.NONE) 94.dp else 20.dp)
             )
 
-            if (subScreen == SubScreen.NONE) {
+            if (subScreen == SubScreen.NONE && !WindowInsets.isImeVisible) {
                 FloatingNeuNavBar(
                     items = navItems,
                     selectedKey = currentTab.name.lowercase(),
@@ -439,11 +525,22 @@ private fun ClydeMainShell(
     }
 
     if (showQuickEntry) {
+        val dueTags = remember(tagConfig) {
+            val disabled = tagConfig?.disabledDueTags.orEmpty()
+            val customs = tagConfig?.customTags.orEmpty().map(::mapToCustomTag).filter { it.type == "due" }
+            DEFAULT_DUE_TAGS.filterNot { disabled.contains(it.id) } + customs
+        }
+        val paymentTags = remember(tagConfig) {
+            val disabled = tagConfig?.disabledPaymentTags.orEmpty()
+            val customs = tagConfig?.customTags.orEmpty().map(::mapToCustomTag).filter { it.type == "payment" }
+            DEFAULT_PAYMENT_TAGS.filterNot { disabled.contains(it.id) } + customs
+        }
         QuickEntryModal(
             prefs = prefs,
             customers = customers,
             recentTransactions = transactions.take(15),
-            tagsForType = viewModel::effectiveTags,
+            dueTags = dueTags,
+            paymentTags = paymentTags,
             preselectedCustomerId = quickEntryCustId,
             onDismiss = { showQuickEntry = false },
             onCreateCustomerInline = { name, onId ->
@@ -480,6 +577,7 @@ private fun ClydeMainShell(
             results = cityResults,
             onSearch = viewModel::searchCities,
             onSelectCity = { city -> viewModel.refreshWeather(city.latitude, city.longitude, city.name) },
+            onUseCurrentLocation = { lat, lon, city -> viewModel.refreshWeather(lat, lon, city) },
             onDismiss = { showWeatherModal = false }
         )
     }

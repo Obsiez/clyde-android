@@ -42,6 +42,7 @@ data class Customer(
     val accountType: String = "standard", // "standard" | "credit_card"
     val billingDay: Long = 1L,
     val linkedSmsSender: String = "",
+    val smsMode: String = "verify", // "auto" | "verify"
     val sortOrder: Long = 0L,
     val lastActivityAt: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -217,10 +218,12 @@ data class AppPreferences(
     val darkMode: Boolean = false,
     val paletteKey: String = "monolith", // monolith, obsidian, oled, espresso, forest, midnight
     val themeIntensity: Float = 0.85f,
-    val fontPairing: String = "studio", // studio (Bricolage) | classic (Outfit)
+    val fontPairing: String = "outfit", // outfit (default) | bricolage
     val language: String = "en", // en | bn
     val numberLocale: String = "en-US", // en-IN, en-US, en-GB, de-DE
-    val currencyCode: String = "USD", // BDT, USD, EUR, GBP, INR, JPY, CAD, AUD
+    val dateFormat: String = "dd-MM-yyyy", // dd-MM-yyyy | MM-dd-yyyy | yyyy-MM-dd
+    val use24Hour: Boolean = false,
+    val currencyCode: String = "USD", // USD, EUR, GBP, JPY, CAD, AUD, INR, BDT
     val transparentPopups: Boolean = false,
     val showUpcomingReminders: Boolean = true,
     val showTagChart: Boolean = true,

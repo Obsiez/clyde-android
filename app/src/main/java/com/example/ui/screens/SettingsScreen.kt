@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -79,6 +82,7 @@ import com.example.util.DEFAULT_PAYMENT_TAGS
 import com.example.util.FeedbackEngine
 import com.example.util.ReceiptGenerator
 import com.example.util.SUPPORTED_CURRENCIES
+import com.example.util.SUPPORTED_DATE_FORMATS
 import com.example.util.TAG_COLOR_SWATCHES
 import com.example.util.TAG_ICON_KEYS
 import com.example.util.parseHexColor
@@ -99,6 +103,7 @@ fun SettingsScreen(
     reminders: List<ReminderItem>,
     tagConfig: TagConfig?,
     onUpdatePrefs: ((AppPreferences) -> AppPreferences) -> Unit,
+    onUpdateDashboardOrder: (String) -> Unit = {},
     onUpdateDisplayName: (String) -> Unit,
     onSaveTags: (List<String>, List<String>, List<CustomTagDef>) -> Unit,
     onRestoreCustomer: (Customer) -> Unit,
@@ -113,7 +118,10 @@ fun SettingsScreen(
 
     var showEditName by remember { mutableStateOf(false) }
     var showSoundModal by remember { mutableStateOf(false) }
+    var showCurrencyPicker by remember { mutableStateOf(false) }
+    var showDateFormatPicker by remember { mutableStateOf(false) }
     var showManageTags by remember { mutableStateOf(false) }
+    var showArrangeSheet by remember { mutableStateOf(false) }
     var showTrashModal by remember { mutableStateOf(false) }
     var showFactoryReset by remember { mutableStateOf(false) }
 
@@ -235,40 +243,31 @@ fun SettingsScreen(
                         Text("Display Font", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                         NeuSegmentedToggle(
-                            options = listOf("studio" to "Bricolage", "classic" to "Outfit"),
-                            selectedKey = if (prefs.fontPairing == "classic") "classic" else "studio",
+                            options = listOf("outfit" to "Outfit", "bricolage" to "Bricolage"),
+                            selectedKey = if (prefs.fontPairing == "bricolage") "bricolage" else "outfit",
                             onSelect = { onUpdatePrefs { p -> p.copy(fontPairing = it) } }
                         )
                         Spacer(Modifier.height(14.dp))
-                        Text("Currency", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        SUPPORTED_CURRENCIES.forEach { cur ->
-                            FilterChip(
-                                selected = prefs.currencyCode == cur.code,
-                                onClick = { onUpdatePrefs { p -> p.copy(currencyCode = cur.code) } },
-                                label = {
-                                    Text(
-                                        text = com.example.ui.theme.styledCurrencyAnnotated(
-                                            text = "${cur.symbol} ${cur.code}",
-                                            baseFamily = MaterialTheme.typography.labelMedium.fontFamily!!,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (prefs.currencyCode == cur.code) ext.accent else MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            )
-                        }
+                        val curInfo = SUPPORTED_CURRENCIES.firstOrNull { it.code == prefs.currencyCode }
+                        val dateLabel = SUPPORTED_DATE_FORMATS.firstOrNull { it.first == prefs.dateFormat }?.second ?: prefs.dateFormat
+                        ActionRow(
+                            label = "Currency",
+                            icon = SolarIcons.Wallet,
+                            trailing = if (curInfo != null) "${curInfo.symbol} ${curInfo.code}" else prefs.currencyCode
+                        ) { showCurrencyPicker = true }
+                        ActionRow(
+                            label = "Date Format",
+                            icon = SolarIcons.Calendar,
+                            trailing = dateLabel
+                        ) { showDateFormatPicker = true }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Time Format", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                        NeuSegmentedToggle(
+                            options = listOf("12h" to "12-Hour", "24h" to "24-Hour"),
+                            selectedKey = if (prefs.use24Hour) "24h" else "12h",
+                            onSelect = { key -> onUpdatePrefs { p -> p.copy(use24Hour = key == "24h") } }
+                        )
                     }
                 }
             }
@@ -282,42 +281,10 @@ fun SettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     SettingsToggleTile(
-                        label = "Reminders",
-                        icon = SolarIcons.Bell,
-                        checked = prefs.showUpcomingReminders,
-                        onToggle = { onUpdatePrefs { p -> p.copy(showUpcomingReminders = it) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsToggleTile(
-                        label = "Categories Chart",
-                        icon = SolarIcons.ChartBars,
-                        checked = prefs.showTagChart,
-                        onToggle = { onUpdatePrefs { p -> p.copy(showTagChart = it) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SettingsToggleTile(
                         label = "Haptics",
                         icon = SolarIcons.Volume,
                         checked = prefs.hapticsEnabled,
                         onToggle = { onUpdatePrefs { p -> p.copy(hapticsEnabled = it) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SettingsToggleTile(
-                        label = "Swipe",
-                        icon = SolarIcons.ArrowRight,
-                        checked = prefs.swipeGestures,
-                        onToggle = { onUpdatePrefs { p -> p.copy(swipeGestures = it) } },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SettingsToggleTile(
-                        label = "Keypad",
-                        icon = SolarIcons.Card,
-                        checked = prefs.customKeypad,
-                        onToggle = { onUpdatePrefs { p -> p.copy(customKeypad = it) } },
                         modifier = Modifier.weight(1f)
                     )
                     SettingsToggleTile(
@@ -345,9 +312,11 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(Modifier.height(8.dp))
                 ClydeCard(cornerRadius = 28.dp, contentPadding = 18.dp) {
                     ActionRow("Sound Effects", SolarIcons.Volume, prefs.soundProfile.replaceFirstChar { it.uppercase() }) { showSoundModal = true }
-                    ActionRow("Categories", SolarIcons.Tag, "Due & Payment") { showManageTags = true }
+                    ActionRow("Categories", SolarIcons.Layers, "Due & Payment") { showManageTags = true }
+                    ActionRow("Arrange Dashboard", SolarIcons.LayoutGrid, "5 cards") { showArrangeSheet = true }
                 }
             }
         }
@@ -387,11 +356,103 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showEditName = false },
             title = { Text("Edit Display Name") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("Owner Name") }, singleLine = true) },
+            text = {
+                OutlinedTextField(
+                    name,
+                    { name = it },
+                    label = { Text("Owner Name") },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    singleLine = true
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { onUpdateDisplayName(name); showEditName = false }) { Text("Save", color = ext.accent) }
             },
             dismissButton = { TextButton(onClick = { showEditName = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showCurrencyPicker) {
+        AlertDialog(
+            onDismissRequest = { showCurrencyPicker = false },
+            title = { Text("Select Currency") },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 340.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(SUPPORTED_CURRENCIES, key = { it.code }) { cur ->
+                        val selected = prefs.currencyCode == cur.code
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) ext.accentSoft else Color.Transparent)
+                                .clickable {
+                                    onUpdatePrefs { p -> p.copy(currencyCode = cur.code) }
+                                    showCurrencyPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = cur.symbol,
+                                    fontFamily = if (cur.symbol == "৳") com.example.ui.theme.HindSiliguriFamily else MaterialTheme.typography.titleMedium.fontFamily,
+                                    fontWeight = if (cur.symbol == "৳") FontWeight.Medium else FontWeight.SemiBold,
+                                    fontSize = 18.sp,
+                                    color = if (selected) ext.accent else MaterialTheme.colorScheme.onSurface
+                                )
+                                Column {
+                                    Text(cur.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    Text(cur.code, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (selected) {
+                                Icon(SolarIcons.Check, contentDescription = "Selected", tint = ext.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCurrencyPicker = false }) { Text("Close") } }
+        )
+    }
+
+    if (showDateFormatPicker) {
+        AlertDialog(
+            onDismissRequest = { showDateFormatPicker = false },
+            title = { Text("Select Date Format") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SUPPORTED_DATE_FORMATS.forEach { (pattern, label) ->
+                        val selected = prefs.dateFormat == pattern
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) ext.accentSoft else Color.Transparent)
+                                .clickable {
+                                    onUpdatePrefs { p -> p.copy(dateFormat = pattern) }
+                                    showDateFormatPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            if (selected) {
+                                Icon(SolarIcons.Check, contentDescription = "Selected", tint = ext.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDateFormatPicker = false }) { Text("Close") } }
         )
     }
 
@@ -432,6 +493,17 @@ fun SettingsScreen(
             onSave = { disDue, disPay, customs ->
                 onSaveTags(disDue, disPay, customs)
                 showManageTags = false
+            }
+        )
+    }
+
+    if (showArrangeSheet) {
+        DashboardOrderSheet(
+            initialOrder = parseDashboardOrder(prefs.dashboardOrder),
+            onDismiss = { showArrangeSheet = false },
+            onSave = { newOrder ->
+                onUpdateDashboardOrder(newOrder.joinToString(","))
+                showArrangeSheet = false
             }
         )
     }
@@ -569,7 +641,6 @@ private fun ActionRow(label: String, icon: ImageVector, trailing: String, onClic
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManageTagsDialog(
     tagConfig: TagConfig?,
@@ -581,13 +652,63 @@ private fun ManageTagsDialog(
     var disabledDue by remember { mutableStateOf(tagConfig?.disabledDueTags.orEmpty().toSet()) }
     var disabledPay by remember { mutableStateOf(tagConfig?.disabledPaymentTags.orEmpty().toSet()) }
     var customs by remember { mutableStateOf(tagConfig?.customTags.orEmpty().map(::mapToCustomTag)) }
-    var newTagName by remember { mutableStateOf("") }
-    var newTagColor by remember { mutableStateOf(TAG_COLOR_SWATCHES.first()) }
-    var newTagIcon by remember { mutableStateOf(TAG_ICON_KEYS.first()) }
+
+    // Create/Edit sheet state — closed by default until user taps "+ New Category" or Edit
+    var showEditor by remember { mutableStateOf(false) }
+    var editingTag by remember { mutableStateOf<CustomTagDef?>(null) }
+    var editorName by remember { mutableStateOf("") }
+    var editorColor by remember { mutableStateOf(TAG_COLOR_SWATCHES.first()) }
+    var editorIcon by remember { mutableStateOf(TAG_ICON_KEYS.first()) }
+    var showIconPicker by remember { mutableStateOf(false) }
+    var editorError by remember { mutableStateOf<String?>(null) }
+    var confirmEditSave by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<CustomTagDef?>(null) }
 
     val defaults = if (tab == "due") DEFAULT_DUE_TAGS else DEFAULT_PAYMENT_TAGS
     val customForTab = customs.filter { it.type == tab }
-    val selectedColor = parseHexColor(newTagColor)
+    val selectedColor = parseHexColor(editorColor)
+
+    fun openCreateEditor() {
+        editingTag = null
+        editorName = ""
+        editorColor = TAG_COLOR_SWATCHES.first()
+        editorIcon = TAG_ICON_KEYS.first()
+        editorError = null
+        showEditor = true
+    }
+
+    fun openEditEditor(tag: CustomTagDef) {
+        editingTag = tag
+        editorName = tag.name
+        editorColor = tag.colorHex
+        editorIcon = tag.iconKey
+        editorError = null
+        showEditor = true
+    }
+
+    fun applyEditorSave() {
+        val cleanName = editorName.trim()
+        val existing = editingTag
+        if (existing == null) {
+            customs = customs + CustomTagDef(
+                id = UUID.randomUUID().toString(),
+                name = cleanName,
+                type = tab,
+                colorHex = editorColor,
+                iconKey = editorIcon,
+                isDefault = false
+            )
+        } else {
+            customs = customs.map {
+                if (it.id == existing.id) {
+                    it.copy(name = cleanName, colorHex = editorColor, iconKey = editorIcon)
+                } else it
+            }
+        }
+        showEditor = false
+        editingTag = null
+        editorError = null
+    }
 
     ClydeFloatingSheet(onDismiss = onDismiss) {
         Column(
@@ -613,127 +734,18 @@ private fun ManageTagsDialog(
                 onSelect = { tab = it }
             )
 
+            ClydePillButton(
+                text = "New Category",
+                leadingIcon = SolarIcons.Plus,
+                enabled = customForTab.size < 50,
+                onClick = { openCreateEditor() },
+                modifier = Modifier.fillMaxWidth()
+            )
+
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .neuInset(cornerRadius = 24.dp, offset = 2.dp, blur = 5.dp)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            "New Category",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .neuRaised(offset = 2.dp, blur = 5.dp, isCircle = true),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = tagIconVector(newTagIcon),
-                                    contentDescription = null,
-                                    tint = selectedColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            OutlinedTextField(
-                                value = newTagName,
-                                onValueChange = { newTagName = it },
-                                label = { Text("Category Name") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                enabled = newTagName.isNotBlank() && customForTab.size < 50,
-                                onClick = {
-                                    customs = customs + CustomTagDef(
-                                        id = UUID.randomUUID().toString(),
-                                        name = newTagName.trim(),
-                                        type = tab,
-                                        colorHex = newTagColor,
-                                        iconKey = newTagIcon,
-                                        isDefault = false
-                                    )
-                                    newTagName = ""
-                                }
-                            ) {
-                                Text("Add", color = if (newTagName.isNotBlank()) ext.accent else ext.inkTertiary, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Text("Color", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            TAG_COLOR_SWATCHES.forEach { hex ->
-                                val isSelected = newTagColor.equals(hex, ignoreCase = true)
-                                val swatchColor = parseHexColor(hex)
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .then(
-                                            if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(3.dp)
-                                            else Modifier
-                                        )
-                                        .clip(CircleShape)
-                                        .background(swatchColor)
-                                        .clickable { newTagColor = hex },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(SolarIcons.Check, contentDescription = "Selected color", tint = Color.White, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        Text("Icon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TAG_ICON_KEYS.forEach { key ->
-                                val isSelected = newTagIcon == key
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) selectedColor.copy(alpha = 0.18f) else Color.Transparent)
-                                        .then(
-                                            if (isSelected) Modifier.border(1.5.dp, selectedColor, CircleShape)
-                                            else Modifier.border(1.dp, ext.border.copy(alpha = 0.4f), CircleShape)
-                                        )
-                                        .clickable { newTagIcon = key },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = tagIconVector(key),
-                                        contentDescription = key,
-                                        tint = if (isSelected) selectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 if (customForTab.isNotEmpty()) {
                     item {
                         Text(
@@ -750,7 +762,7 @@ private fun ManageTagsDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .neuRaised(cornerRadius = 20.dp, offset = 2.dp, blur = 6.dp)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -761,17 +773,27 @@ private fun ManageTagsDialog(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(38.dp)
                                         .neuInset(offset = 1.5.dp, blur = 4.dp, isCircle = true),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(tagIconVector(c.iconKey), contentDescription = null, tint = catColor, modifier = Modifier.size(18.dp))
                                 }
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(catColor))
-                                Text(c.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    c.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            IconButton(onClick = { customs = customs.filterNot { it.id == c.id } }) {
-                                Icon(SolarIcons.Trash, "Delete category", tint = ext.danger, modifier = Modifier.size(18.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { openEditEditor(c) }) {
+                                    Icon(SolarIcons.Edit, "Edit category", tint = ext.accent, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { deleteTarget = c }) {
+                                    Icon(SolarIcons.Trash, "Delete category", tint = ext.danger, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -783,7 +805,7 @@ private fun ManageTagsDialog(
                         style = MaterialTheme.typography.labelSmall,
                         letterSpacing = 1.4.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
                 items(defaults, key = { it.id }) { tag ->
@@ -804,14 +826,19 @@ private fun ManageTagsDialog(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .neuInset(offset = 1.5.dp, blur = 4.dp, isCircle = true),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(tagIconVector(tag.iconKey), contentDescription = null, tint = tagColor, modifier = Modifier.size(18.dp))
                             }
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(tagColor))
-                            Text(tag.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                tag.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         NeuSwitch(checked = !hidden, onCheckedChange = { show ->
                             if (tab == "due") disabledDue = if (show) disabledDue - tag.id else disabledDue + tag.id
@@ -831,4 +858,206 @@ private fun ManageTagsDialog(
             }
         }
     }
+
+    if (showEditor) {
+        val isEditing = editingTag != null
+        AlertDialog(
+            onDismissRequest = { showEditor = false; editingTag = null },
+            title = { Text(if (isEditing) "Edit Category" else "New Category") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .neuRaised(offset = 2.5.dp, blur = 6.dp, isCircle = true)
+                                .clip(CircleShape)
+                                .clickable { showIconPicker = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = tagIconVector(editorIcon),
+                                contentDescription = "Pick icon",
+                                tint = selectedColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        OutlinedTextField(
+                            value = editorName,
+                            onValueChange = {
+                                editorName = it
+                                editorError = null
+                            },
+                            label = { Text("Category Name") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                            singleLine = true,
+                            isError = editorError != null,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (editorError != null) {
+                        Text(editorError.orEmpty(), style = MaterialTheme.typography.labelSmall, color = ext.danger)
+                    }
+                    Text(
+                        "Tap the icon circle to browse icons.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("Color", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TAG_COLOR_SWATCHES.forEach { hex ->
+                            val isSelected = editorColor.equals(hex, ignoreCase = true)
+                            val swatchColor = parseHexColor(hex)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(3.dp)
+                                        else Modifier
+                                    )
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .clickable { editorColor = hex },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(SolarIcons.Check, contentDescription = "Selected color", tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = editorName.trim()
+                        val duplicate = (defaults + customForTab).any {
+                            it.id != editingTag?.id && it.name.equals(clean, ignoreCase = true)
+                        }
+                        when {
+                            clean.isBlank() -> editorError = "Enter a category name."
+                            duplicate -> editorError = "A category with this name already exists."
+                            isEditing -> confirmEditSave = true
+                            else -> applyEditorSave()
+                        }
+                    }
+                ) {
+                    Text(if (isEditing) "Save" else "Add", color = ext.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditor = false; editingTag = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showIconPicker) {
+        CategoryIconPickerDialog(
+            selectedIconKey = editorIcon,
+            tintColor = selectedColor,
+            onDismiss = { showIconPicker = false },
+            onSelect = { key ->
+                editorIcon = key
+                showIconPicker = false
+            }
+        )
+    }
+
+    if (confirmEditSave) {
+        AlertDialog(
+            onDismissRequest = { confirmEditSave = false },
+            title = { Text("Save Changes?") },
+            text = { Text("Update \"${editingTag?.name.orEmpty()}\" to \"${editorName.trim()}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmEditSave = false
+                    applyEditorSave()
+                }) {
+                    Text("Save", color = ext.accent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEditSave = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete Category?") },
+            text = { Text("Remove \"${target.name}\" from your custom categories?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    customs = customs.filterNot { it.id == target.id }
+                    deleteTarget = null
+                }) {
+                    Text("Delete", color = ext.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+/**
+ * Lazy-loaded icon grid dialog — only composed when opened so Categories sheet stays lightweight.
+ */
+@Composable
+private fun CategoryIconPickerDialog(
+    selectedIconKey: String,
+    tintColor: Color,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val ext = LocalClydeColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose Icon") },
+        text = {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                gridItems(TAG_ICON_KEYS, key = { it }) { key ->
+                    val isSelected = selectedIconKey == key
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) tintColor.copy(alpha = 0.18f) else Color.Transparent)
+                            .then(
+                                if (isSelected) Modifier.border(1.8.dp, tintColor, CircleShape)
+                                else Modifier.border(1.dp, ext.border.copy(alpha = 0.35f), CircleShape)
+                            )
+                            .clickable { onSelect(key) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = tagIconVector(key),
+                            contentDescription = key,
+                            tint = if (isSelected) tintColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }

@@ -129,9 +129,16 @@ class LedgerViewModel(
 
     fun refreshWeather(lat: Double, lon: Double, city: String) {
         viewModelScope.launch {
-            _weather.value = _weather.value.copy(loading = true, city = city)
+            val prev = _weather.value
+            val sameCity = prev.city.equals(city, ignoreCase = true)
+            _weather.value = prev.copy(loading = true, city = city, latitude = lat, longitude = lon, error = null)
             prefsStore.saveLocation(city, lat, lon)
-            _weather.value = WeatherService.fetchCurrentWeather(lat, lon, city)
+            val result = WeatherService.fetchCurrentWeather(lat, lon, city)
+            _weather.value = if (result.error != null && sameCity && prev.tempC != null) {
+                prev.copy(loading = false, error = result.error)
+            } else {
+                result
+            }
         }
     }
 
@@ -157,16 +164,17 @@ class LedgerViewModel(
 
     fun addCustomer(
         name: String, phone: String, photoUrl: String, accountType: String,
-        billingDay: Long, linkedSmsSender: String, onCreated: ((String) -> Unit)? = null
+        billingDay: Long, linkedSmsSender: String, smsMode: String = "verify",
+        onCreated: ((String) -> Unit)? = null
     ) {
         if (guestStore != null) {
-            val id = guestStore.addCustomer(name, phone, photoUrl, accountType, billingDay, linkedSmsSender)
+            val id = guestStore.addCustomer(name, phone, photoUrl, accountType, billingDay, linkedSmsSender, smsMode)
             emitToast("Account added (local)")
             onCreated?.invoke(id)
             return
         }
         viewModelScope.launch {
-            repo?.addCustomer(name, phone, photoUrl, accountType, billingDay, linkedSmsSender)
+            repo?.addCustomer(name, phone, photoUrl, accountType, billingDay, linkedSmsSender, smsMode)
                 ?.onSuccess { id -> emitToast("Account added"); onCreated?.invoke(id) }
                 ?.onFailure { emitToast(it.message ?: "Failed to add account") }
         }
@@ -268,15 +276,16 @@ class LedgerViewModel(
 
     fun editTransaction(
         oldTx: LedgerTransaction, newType: String, newAmount: Double,
-        newDescription: String, newTag: String, newDate: String
+        newDescription: String, newTag: String, newDate: String,
+        newTimestampMs: Long = oldTx.timestampMs
     ) {
         if (guestStore != null) {
-            guestStore.editTransaction(oldTx, newType, newAmount, newDescription, newTag, newDate)
+            guestStore.editTransaction(oldTx, newType, newAmount, newDescription, newTag, newDate, newTimestampMs)
             emitToast("Entry updated (audit saved)")
             return
         }
         viewModelScope.launch {
-            repo?.editTransaction(oldTx, newType, newAmount, newDescription, newTag, newDate)
+            repo?.editTransaction(oldTx, newType, newAmount, newDescription, newTag, newDate, newTimestampMs)
                 ?.onSuccess { emitToast("Entry updated (audit saved)") }
                 ?.onFailure { emitToast("Could not update entry") }
         }
@@ -357,12 +366,10 @@ class LedgerViewModel(
         val updates = mapOf("contributions" to updatedList, "savedAmount" to nextSaved)
         if (guestStore != null) {
             guestStore.updateGoal(goal.id, updates)
-            emitToast(if (amount >= 0) "Deposit added" else "Withdrawal logged")
             return
         }
         viewModelScope.launch {
             repo?.updateGoal(goal.id, updates)
-                ?.onSuccess { emitToast(if (amount >= 0) "Deposit added" else "Withdrawal logged") }
         }
     }
 
@@ -374,16 +381,12 @@ class LedgerViewModel(
         val nextList = prevList.filterNot { (it["id"] as? String) == entryId }
         val nextSaved = (prevSaved - amt).coerceAtLeast(0.0)
         val updates = mapOf("contributions" to nextList, "savedAmount" to nextSaved)
-        val undoAction: () -> Unit = {
-            updateGoal(goal.id, mapOf("contributions" to prevList, "savedAmount" to prevSaved), "Contribution restored")
-        }
         if (guestStore != null) {
             guestStore.updateGoal(goal.id, updates)
-            emitToast("Contribution deleted", "Undo", undoAction)
             return
         }
         viewModelScope.launch {
-            repo?.updateGoal(goal.id, updates)?.onSuccess { emitToast("Contribution deleted", "Undo", undoAction) }
+            repo?.updateGoal(goal.id, updates)
         }
     }
 
@@ -505,14 +508,12 @@ class LedgerViewModel(
     fun savePaymentStash(mfs: List<MfsAccount>, banks: List<BankAccount>) {
         if (guestStore != null) {
             guestStore.savePaymentStash(mfs, banks)
-            emitToast("Payment Stash updated (local)")
             return
         }
         val name = userSettings.value?.displayName ?: authDisplayName
         val qrId = userSettings.value?.qrId.orEmpty().ifEmpty { "CLYDE-${currentUserId.take(6).uppercase()}" }
         viewModelScope.launch {
             repo?.savePaymentStash(name, qrId, mfs, banks)
-                ?.onSuccess { emitToast("Payment Stash synced & shareable") }
                 ?.onFailure { emitToast("Could not save Payment Stash") }
         }
     }

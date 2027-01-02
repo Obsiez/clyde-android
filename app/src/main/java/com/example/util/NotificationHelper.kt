@@ -68,15 +68,29 @@ object NotificationHelper {
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val contentIntent = PendingIntent.getActivity(context, 0, openIntent, piFlags)
 
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        val largeIcon = try {
+            android.graphics.BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+        } catch (_: Exception) {
+            null
+        }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_clyde)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
-            .build()
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon)
+        }
+        if (title.isNotBlank()) {
+            builder.setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        } else {
+            // Omit BigTextStyle empty title slot so there is no blank vertical gap above the message
+            builder.setContentText(body)
+        }
+        val notif = builder.build()
 
         return try {
             NotificationManagerCompat.from(context).notify(notificationId, notif)
@@ -86,10 +100,58 @@ object NotificationHelper {
         }
     }
 
+    fun showBankSmsVerifyNotification(
+        context: Context,
+        pendingId: String,
+        title: String,
+        body: String
+    ): Boolean {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) return false
+        val notifId = (pendingId.hashCode() and 0x0FFF) + 5000
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(context, notifId, openIntent, piFlags)
+
+        val confirmIntent = Intent(context, BankSmsActionReceiver::class.java).apply {
+            action = BankSmsActionReceiver.ACTION_CONFIRM
+            putExtra(BankSmsActionReceiver.EXTRA_PENDING_ID, pendingId)
+            putExtra(BankSmsActionReceiver.EXTRA_NOTIF_ID, notifId)
+        }
+        val dismissIntent = Intent(context, BankSmsActionReceiver::class.java).apply {
+            action = BankSmsActionReceiver.ACTION_DISMISS
+            putExtra(BankSmsActionReceiver.EXTRA_PENDING_ID, pendingId)
+            putExtra(BankSmsActionReceiver.EXTRA_NOTIF_ID, notifId)
+        }
+        val confirmPi = PendingIntent.getBroadcast(context, notifId * 2, confirmIntent, piFlags)
+        val dismissPi = PendingIntent.getBroadcast(context, notifId * 2 + 1, dismissIntent, piFlags)
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_clyde)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .addAction(0, "Confirm", confirmPi)
+            .addAction(0, "Dismiss", dismissPi)
+
+        return try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     fun showTestNotification(context: Context): Boolean {
         return showNotification(
             context = context,
-            title = "CLYDE Reminder",
+            title = "",
             body = "Notifications are working. Your daily check-in and follow-up alerts will appear here.",
             notificationId = TEST_NOTIF_ID
         )

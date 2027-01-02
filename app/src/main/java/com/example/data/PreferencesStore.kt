@@ -23,6 +23,8 @@ class PreferencesStore(private val context: Context) {
         val FONT_PAIRING = stringPreferencesKey("font_pairing")
         val LANGUAGE = stringPreferencesKey("language")
         val NUMBER_LOCALE = stringPreferencesKey("number_locale")
+        val DATE_FORMAT = stringPreferencesKey("date_format")
+        val USE_24H = booleanPreferencesKey("use_24h")
         val CURRENCY = stringPreferencesKey("currency")
         val TRANSPARENT_POPUPS = booleanPreferencesKey("transparent_popups")
         val SHOW_REMINDERS = booleanPreferencesKey("show_reminders")
@@ -48,24 +50,31 @@ class PreferencesStore(private val context: Context) {
     }
 
     val preferences: Flow<AppPreferences> = context.clydePrefsDataStore.data.map { p ->
+        val rawFont = p[Keys.FONT_PAIRING] ?: "outfit"
+        val normalizedFont = when (rawFont) {
+            "bricolage", "studio" -> if (rawFont == "bricolage") "bricolage" else "outfit"
+            else -> "outfit"
+        }
         AppPreferences(
             darkMode = p[Keys.DARK_MODE] ?: false,
             paletteKey = p[Keys.PALETTE] ?: "monolith",
             themeIntensity = p[Keys.INTENSITY] ?: 0.85f,
-            fontPairing = p[Keys.FONT_PAIRING] ?: "studio",
+            fontPairing = normalizedFont,
             language = p[Keys.LANGUAGE] ?: "en",
             numberLocale = p[Keys.NUMBER_LOCALE] ?: "en-US",
+            dateFormat = p[Keys.DATE_FORMAT] ?: "dd-MM-yyyy",
+            use24Hour = p[Keys.USE_24H] ?: false,
             currencyCode = p[Keys.CURRENCY] ?: "USD",
             transparentPopups = p[Keys.TRANSPARENT_POPUPS] ?: false,
-            showUpcomingReminders = p[Keys.SHOW_REMINDERS] ?: true,
-            showTagChart = p[Keys.SHOW_TAG_CHART] ?: true,
+            showUpcomingReminders = true,
+            showTagChart = true,
             soundEnabled = p[Keys.SOUND_ENABLED] ?: true,
             soundProfile = p[Keys.SOUND_PROFILE] ?: "studio",
             hapticsEnabled = p[Keys.HAPTICS_ENABLED] ?: true,
             hapticIntensity = p[Keys.HAPTIC_INTENSITY] ?: 0.7f,
-            swipeGestures = p[Keys.SWIPE_GESTURES] ?: true,
+            swipeGestures = true,
             reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
-            customKeypad = p[Keys.CUSTOM_KEYPAD] ?: true,
+            customKeypad = true,
             autoMergeStatements = p[Keys.AUTO_MERGE] ?: false,
             statementKeepCount = p[Keys.KEEP_COUNT] ?: 50,
             dailyReminderTime = p[Keys.DAILY_REMINDER] ?: "21:00",
@@ -95,24 +104,28 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun update(transform: (AppPreferences) -> AppPreferences) {
         context.clydePrefsDataStore.edit { p ->
+            val rawFont = p[Keys.FONT_PAIRING] ?: "outfit"
+            val normalizedFont = if (rawFont == "bricolage") "bricolage" else "outfit"
             val current = AppPreferences(
                 darkMode = p[Keys.DARK_MODE] ?: false,
                 paletteKey = p[Keys.PALETTE] ?: "monolith",
                 themeIntensity = p[Keys.INTENSITY] ?: 0.85f,
-                fontPairing = p[Keys.FONT_PAIRING] ?: "studio",
+                fontPairing = normalizedFont,
                 language = p[Keys.LANGUAGE] ?: "en",
                 numberLocale = p[Keys.NUMBER_LOCALE] ?: "en-US",
+                dateFormat = p[Keys.DATE_FORMAT] ?: "dd-MM-yyyy",
+                use24Hour = p[Keys.USE_24H] ?: false,
                 currencyCode = p[Keys.CURRENCY] ?: "USD",
                 transparentPopups = p[Keys.TRANSPARENT_POPUPS] ?: false,
-                showUpcomingReminders = p[Keys.SHOW_REMINDERS] ?: true,
-                showTagChart = p[Keys.SHOW_TAG_CHART] ?: true,
+                showUpcomingReminders = true,
+                showTagChart = true,
                 soundEnabled = p[Keys.SOUND_ENABLED] ?: true,
                 soundProfile = p[Keys.SOUND_PROFILE] ?: "studio",
                 hapticsEnabled = p[Keys.HAPTICS_ENABLED] ?: true,
                 hapticIntensity = p[Keys.HAPTIC_INTENSITY] ?: 0.7f,
-                swipeGestures = p[Keys.SWIPE_GESTURES] ?: true,
+                swipeGestures = true,
                 reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
-                customKeypad = p[Keys.CUSTOM_KEYPAD] ?: true,
+                customKeypad = true,
                 autoMergeStatements = p[Keys.AUTO_MERGE] ?: false,
                 statementKeepCount = p[Keys.KEEP_COUNT] ?: 50,
                 dailyReminderTime = p[Keys.DAILY_REMINDER] ?: "21:00",
@@ -129,17 +142,19 @@ class PreferencesStore(private val context: Context) {
             p[Keys.FONT_PAIRING] = next.fontPairing
             p[Keys.LANGUAGE] = next.language
             p[Keys.NUMBER_LOCALE] = next.numberLocale
+            p[Keys.DATE_FORMAT] = next.dateFormat
+            p[Keys.USE_24H] = next.use24Hour
             p[Keys.CURRENCY] = next.currencyCode
             p[Keys.TRANSPARENT_POPUPS] = next.transparentPopups
-            p[Keys.SHOW_REMINDERS] = next.showUpcomingReminders
-            p[Keys.SHOW_TAG_CHART] = next.showTagChart
+            p[Keys.SHOW_REMINDERS] = true
+            p[Keys.SHOW_TAG_CHART] = true
             p[Keys.SOUND_ENABLED] = next.soundEnabled
             p[Keys.SOUND_PROFILE] = next.soundProfile
             p[Keys.HAPTICS_ENABLED] = next.hapticsEnabled
             p[Keys.HAPTIC_INTENSITY] = next.hapticIntensity
-            p[Keys.SWIPE_GESTURES] = next.swipeGestures
+            p[Keys.SWIPE_GESTURES] = true
             p[Keys.REDUCED_MOTION] = next.reducedMotion
-            p[Keys.CUSTOM_KEYPAD] = next.customKeypad
+            p[Keys.CUSTOM_KEYPAD] = true
             p[Keys.AUTO_MERGE] = next.autoMergeStatements
             p[Keys.KEEP_COUNT] = next.statementKeepCount
             p[Keys.DAILY_REMINDER] = next.dailyReminderTime

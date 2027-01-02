@@ -1,12 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
@@ -54,14 +58,17 @@ import com.example.ui.components.CustomCalcKeypad
 import com.example.ui.components.HeroAmountText
 import com.example.ui.components.NeuSegmentedToggle
 import com.example.ui.components.SlideToConfirmBar
+import com.example.ui.components.splitTakaRuns
 import com.example.ui.icons.SolarIcons
+import com.example.ui.theme.HindSiliguriFamily
 import com.example.ui.theme.LocalClydeColors
 import com.example.ui.theme.neuInset
-import com.example.ui.theme.styledCurrencyAnnotated
 import com.example.util.FeedbackEngine
 import com.example.util.currencySymbol
 import com.example.util.formatMoney
 import com.example.util.friendlyDate
+import com.example.util.parseHexColor
+import com.example.util.tagIconVector
 import com.example.util.todayIsoDate
 import com.example.util.yesterdayIsoDate
 import java.text.SimpleDateFormat
@@ -75,7 +82,8 @@ fun QuickEntryModal(
     prefs: AppPreferences,
     customers: List<Customer>,
     recentTransactions: List<LedgerTransaction>,
-    tagsForType: (String) -> List<CustomTagDef>,
+    dueTags: List<CustomTagDef>,
+    paymentTags: List<CustomTagDef>,
     preselectedCustomerId: String?,
     onDismiss: () -> Unit,
     onCreateCustomerInline: (String, (String) -> Unit) -> Unit,
@@ -83,13 +91,19 @@ fun QuickEntryModal(
 ) {
     val ext = LocalClydeColors.current
     val context = LocalContext.current
-    val activeCustomers = remember(customers) { customers.filterNot { it.deleted } }
+    val activeCustomers = remember(customers, preselectedCustomerId) {
+        val list = customers.filterNot { it.deleted }
+        if (!preselectedCustomerId.isNullOrBlank()) {
+            val target = list.firstOrNull { it.id == preselectedCustomerId }
+            if (target != null) listOf(target) + list.filterNot { it.id == preselectedCustomerId } else list
+        } else list
+    }
 
     var step by remember { mutableStateOf("input") }
     var type by remember { mutableStateOf("due") }
     var amountStr by remember { mutableStateOf("0") }
     var selectedCustomerId by remember {
-        mutableStateOf(preselectedCustomerId ?: activeCustomers.firstOrNull()?.id.orEmpty())
+        mutableStateOf(preselectedCustomerId?.takeIf { it.isNotBlank() }.orEmpty())
     }
     var quickCustName by remember { mutableStateOf("") }
     var showQuickCreate by remember { mutableStateOf(activeCustomers.isEmpty()) }
@@ -98,8 +112,10 @@ fun QuickEntryModal(
     var showDatePicker by remember { mutableStateOf(false) }
     var showDuplicateWarn by remember { mutableStateOf(false) }
 
-    val availableTags = remember(type, tagsForType) { tagsForType(type) }
-    var selectedTag by remember(type) {
+    val availableTags = remember(type, dueTags, paymentTags) {
+        if (type == "payment") paymentTags else dueTags
+    }
+    var selectedTag by remember(type, availableTags) {
         mutableStateOf(availableTags.firstOrNull()?.name ?: if (type == "payment") "Cash" else "Goods")
     }
 
@@ -143,12 +159,13 @@ fun QuickEntryModal(
                 targetState = step,
                 transitionSpec = {
                     val forward = targetState == "review"
-                    (fadeIn(tween(220)) + slideInHorizontally(tween(260)) { if (forward) it / 3 else -it / 3 }) togetherWith
-                        (fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { if (forward) -it / 3 else it / 3 })
+                    ((fadeIn(tween(200)) + slideInHorizontally(tween(240)) { if (forward) it / 4 else -it / 4 }) togetherWith
+                        (fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { if (forward) -it / 4 else it / 4 }))
+                        .using(SizeTransform(clip = false))
                 },
                 label = "quick_entry_step"
             ) { currentStep ->
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (currentStep == "input") {
                         NeuSegmentedToggle(
                             options = listOf("due" to "Due Given", "payment" to "Payment In"),
@@ -160,13 +177,15 @@ fun QuickEntryModal(
                             activeColor = if (type == "payment") ext.positive else ext.accent
                         )
 
-                        // Single-line display readout with Hind Siliguri specifically for '৳'
+                        // Single-line display readout with sibling Text runs so '৳' never wraps digits
                         val displayStr = "${currencySymbol(prefs.currencyCode)}$amountStr"
                         val readoutSize = when {
                             displayStr.length >= 12 -> 30.sp
                             displayStr.length >= 9 -> 36.sp
                             else -> 44.sp
                         }
+                        val readoutColor = if (type == "payment") ext.positive else MaterialTheme.colorScheme.onSurface
+                        val readoutRuns = remember(displayStr) { splitTakaRuns(displayStr) }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -174,57 +193,54 @@ fun QuickEntryModal(
                                 .padding(horizontal = 16.dp, vertical = 22.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = styledCurrencyAnnotated(
-                                    text = displayStr,
-                                    baseFamily = ext.displayFont,
-                                    fontSize = readoutSize,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (type == "payment") ext.positive else MaterialTheme.colorScheme.onSurface,
-                                    letterSpacing = (-1.2).sp
-                                ),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        if (prefs.customKeypad) {
-                            CustomCalcKeypad(
-                                onKey = { key ->
-                                    FeedbackEngine.tap(context, prefs, "keypad")
-                                    amountStr = when {
-                                        key == "." && amountStr.contains(".") -> amountStr
-                                        amountStr == "0" && key != "." -> key
-                                        amountStr.length >= 10 -> amountStr
-                                        else -> amountStr + key
-                                    }
-                                },
-                                onBackspace = {
-                                    FeedbackEngine.tap(context, prefs, "keypad")
-                                    amountStr = if (amountStr.length <= 1) "0" else amountStr.dropLast(1)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                readoutRuns.forEach { (segment, isTaka) ->
+                                    Text(
+                                        text = segment,
+                                        fontFamily = if (isTaka) HindSiliguriFamily else ext.displayFont,
+                                        fontSize = readoutSize,
+                                        fontWeight = if (isTaka) FontWeight.Medium else FontWeight.Bold,
+                                        color = readoutColor,
+                                        letterSpacing = if (isTaka) 0.sp else (-1.0).sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip
+                                    )
                                 }
-                            )
-                        } else {
-                            OutlinedTextField(
-                                value = if (amountStr == "0") "" else amountStr,
-                                onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' }.ifEmpty { "0" } },
-                                label = { Text("Amount") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                shape = RoundedCornerShape(20.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            }
                         }
 
+                        CustomCalcKeypad(
+                            onKey = { key ->
+                                FeedbackEngine.tap(context, prefs, "keypad")
+                                amountStr = when {
+                                    key == "." && amountStr.contains(".") -> amountStr
+                                    amountStr == "0" && key != "." -> key
+                                    amountStr.length >= 10 -> amountStr
+                                    else -> amountStr + key
+                                }
+                            },
+                            onBackspace = {
+                                FeedbackEngine.tap(context, prefs, "keypad")
+                                amountStr = if (amountStr.length <= 1) "0" else amountStr.dropLast(1)
+                            }
+                        )
+
+                        val showFullDue = type == "payment" && !preselectedCustomerId.isNullOrBlank()
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             ClydePillButton(
-                                text = if (type == "payment") "Full Due" else "Clear",
+                                text = if (showFullDue) "Full Due" else "Clear",
                                 secondary = true,
                                 onClick = {
-                                    if (type == "payment" && selectedCustomer != null && selectedCustomer.outstandingDue > 0) {
+                                    if (showFullDue && selectedCustomer != null && selectedCustomer.outstandingDue > 0) {
                                         amountStr = String.format("%.2f", selectedCustomer.outstandingDue).removeSuffix(".00")
                                     } else amountStr = "0"
                                 },
@@ -261,7 +277,10 @@ fun QuickEntryModal(
                                 activeCustomers.forEach { c ->
                                     FilterChip(
                                         selected = c.id == selectedCustomerId,
-                                        onClick = { selectedCustomerId = c.id; showQuickCreate = false },
+                                        onClick = {
+                                            selectedCustomerId = c.id
+                                            showQuickCreate = false
+                                        },
                                         label = {
                                             Text(
                                                 text = c.name,
@@ -284,6 +303,7 @@ fun QuickEntryModal(
                                         quickCustName,
                                         { quickCustName = it },
                                         label = { Text("New Account Name") },
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                                         singleLine = true,
                                         shape = RoundedCornerShape(18.dp),
                                         modifier = Modifier.weight(1f)
@@ -308,9 +328,18 @@ fun QuickEntryModal(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 availableTags.forEach { t ->
+                                    val tColor = parseHexColor(t.colorHex, ext.accent)
                                     FilterChip(
                                         selected = selectedTag == t.name,
                                         onClick = { selectedTag = t.name },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = tagIconVector(t.iconKey),
+                                                contentDescription = null,
+                                                tint = tColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
                                         label = {
                                             Text(
                                                 text = t.name,
@@ -360,6 +389,7 @@ fun QuickEntryModal(
                                 value = notes,
                                 onValueChange = { notes = it },
                                 label = { Text("Notes (optional)") },
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                                 singleLine = true,
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.fillMaxWidth()

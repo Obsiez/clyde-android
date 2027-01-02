@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.BankAccount
 import com.example.data.MfsAccount
@@ -61,7 +65,6 @@ import com.example.ui.components.QrMatrixCanvas
 import com.example.ui.icons.SolarIcons
 import com.example.ui.theme.LocalClydeColors
 import com.example.ui.theme.neuRaised
-import com.example.util.BD_BANKS
 import com.example.util.MFS_PRESETS
 import com.example.util.parseBankText
 import kotlinx.coroutines.delay
@@ -109,11 +112,45 @@ fun PaymentStashModal(
 
     var draggingBankId by remember { mutableStateOf<String?>(null) }
     var dragBankOffset by remember { mutableFloatStateOf(0f) }
+    val isDraggingAny = draggingMfsId != null || draggingBankId != null
+    val currentMfsList by rememberUpdatedState(mfsList)
+    val currentBankList by rememberUpdatedState(bankList)
+    val currentOnSave by rememberUpdatedState(onSaveStash)
+    val listState = rememberLazyListState()
+    val edgeThresholdPx = remember(density) { with(density) { 56.dp.toPx() } }
+    val scrollStepPx = remember(density) { with(density) { 10.dp.toPx() } }
+
+    LaunchedEffect(draggingMfsId, draggingBankId) {
+        val activeKey = draggingMfsId ?: draggingBankId ?: return@LaunchedEffect
+        while (true) {
+            val activeInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == activeKey }
+            val dragOffset = if (draggingMfsId != null) dragMfsOffset else dragBankOffset
+            if (activeInfo != null) {
+                val top = activeInfo.offset + dragOffset
+                val bottom = top + activeInfo.size
+                val vpStart = listState.layoutInfo.viewportStartOffset
+                val vpEnd = listState.layoutInfo.viewportEndOffset
+                when {
+                    top < vpStart + edgeThresholdPx && listState.canScrollBackward -> {
+                        listState.scrollBy(-scrollStepPx)
+                    }
+                    bottom > vpEnd - edgeThresholdPx && listState.canScrollForward -> {
+                        listState.scrollBy(scrollStepPx)
+                    }
+                }
+            }
+            delay(16L)
+        }
+    }
 
     val qrId = stash?.qrId.orEmpty().ifEmpty { "CLYDE-${uid.take(6).uppercase()}" }
 
-    ClydeFloatingSheet(onDismiss = onDismiss) {
+    ClydeFloatingSheet(
+        onDismiss = onDismiss,
+        isDragLocked = isDraggingAny
+    ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 580.dp)
@@ -230,43 +267,57 @@ fun PaymentStashModal(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .pointerInput(acc.id, mfsList) {
-                                            detectVerticalDragGestures(
-                                                onDragStart = {
-                                                    draggingMfsId = acc.id
-                                                    dragMfsOffset = 0f
-                                                },
-                                                onDragEnd = {
-                                                    draggingMfsId = null
-                                                    dragMfsOffset = 0f
-                                                    onSaveStash(mfsList, bankList)
-                                                },
-                                                onDragCancel = {
-                                                    draggingMfsId = null
-                                                    dragMfsOffset = 0f
-                                                },
-                                                onVerticalDrag = { change, delta ->
-                                                    change.consume()
-                                                    dragMfsOffset += delta
-                                                    val currentIdx = mfsList.indexOfFirst { it.id == acc.id }
-                                                    if (currentIdx != -1) {
-                                                        if (dragMfsOffset > rowSwapPx && currentIdx < mfsList.lastIndex) {
-                                                            mfsList = mfsList.toMutableList().apply {
-                                                                val moved = removeAt(currentIdx)
-                                                                add(currentIdx + 1, moved)
+                                        .size(44.dp)
+                                        .pointerInput(acc.id) {
+                                            var orderChanged = false
+                                            try {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = {
+                                                        orderChanged = false
+                                                        draggingMfsId = acc.id
+                                                        dragMfsOffset = 0f
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingMfsId = null
+                                                        dragMfsOffset = 0f
+                                                        if (orderChanged) {
+                                                            currentOnSave(currentMfsList, currentBankList)
+                                                        }
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingMfsId = null
+                                                        dragMfsOffset = 0f
+                                                    },
+                                                    onVerticalDrag = { change, delta ->
+                                                        change.consume()
+                                                        dragMfsOffset += delta
+                                                        val list = currentMfsList
+                                                        val currentIdx = list.indexOfFirst { it.id == acc.id }
+                                                        if (currentIdx != -1) {
+                                                            if (dragMfsOffset > rowSwapPx && currentIdx < list.lastIndex) {
+                                                                mfsList = list.toMutableList().apply {
+                                                                    val moved = removeAt(currentIdx)
+                                                                    add(currentIdx + 1, moved)
+                                                                }
+                                                                dragMfsOffset -= rowSwapPx
+                                                                orderChanged = true
+                                                            } else if (dragMfsOffset < -rowSwapPx && currentIdx > 0) {
+                                                                mfsList = list.toMutableList().apply {
+                                                                    val moved = removeAt(currentIdx)
+                                                                    add(currentIdx - 1, moved)
+                                                                }
+                                                                dragMfsOffset += rowSwapPx
+                                                                orderChanged = true
                                                             }
-                                                            dragMfsOffset -= rowSwapPx
-                                                        } else if (dragMfsOffset < -rowSwapPx && currentIdx > 0) {
-                                                            mfsList = mfsList.toMutableList().apply {
-                                                                val moved = removeAt(currentIdx)
-                                                                add(currentIdx - 1, moved)
-                                                            }
-                                                            dragMfsOffset += rowSwapPx
                                                         }
                                                     }
+                                                )
+                                            } finally {
+                                                if (draggingMfsId == acc.id) {
+                                                    draggingMfsId = null
+                                                    dragMfsOffset = 0f
                                                 }
-                                            )
+                                            }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -343,43 +394,57 @@ fun PaymentStashModal(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .pointerInput(b.id, bankList) {
-                                            detectVerticalDragGestures(
-                                                onDragStart = {
-                                                    draggingBankId = b.id
-                                                    dragBankOffset = 0f
-                                                },
-                                                onDragEnd = {
-                                                    draggingBankId = null
-                                                    dragBankOffset = 0f
-                                                    onSaveStash(mfsList, bankList)
-                                                },
-                                                onDragCancel = {
-                                                    draggingBankId = null
-                                                    dragBankOffset = 0f
-                                                },
-                                                onVerticalDrag = { change, delta ->
-                                                    change.consume()
-                                                    dragBankOffset += delta
-                                                    val currentIdx = bankList.indexOfFirst { it.id == b.id }
-                                                    if (currentIdx != -1) {
-                                                        if (dragBankOffset > rowSwapPx && currentIdx < bankList.lastIndex) {
-                                                            bankList = bankList.toMutableList().apply {
-                                                                val moved = removeAt(currentIdx)
-                                                                add(currentIdx + 1, moved)
+                                        .size(44.dp)
+                                        .pointerInput(b.id) {
+                                            var orderChanged = false
+                                            try {
+                                                detectVerticalDragGestures(
+                                                    onDragStart = {
+                                                        orderChanged = false
+                                                        draggingBankId = b.id
+                                                        dragBankOffset = 0f
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingBankId = null
+                                                        dragBankOffset = 0f
+                                                        if (orderChanged) {
+                                                            currentOnSave(currentMfsList, currentBankList)
+                                                        }
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingBankId = null
+                                                        dragBankOffset = 0f
+                                                    },
+                                                    onVerticalDrag = { change, delta ->
+                                                        change.consume()
+                                                        dragBankOffset += delta
+                                                        val list = currentBankList
+                                                        val currentIdx = list.indexOfFirst { it.id == b.id }
+                                                        if (currentIdx != -1) {
+                                                            if (dragBankOffset > rowSwapPx && currentIdx < list.lastIndex) {
+                                                                bankList = list.toMutableList().apply {
+                                                                    val moved = removeAt(currentIdx)
+                                                                    add(currentIdx + 1, moved)
+                                                                }
+                                                                dragBankOffset -= rowSwapPx
+                                                                orderChanged = true
+                                                            } else if (dragBankOffset < -rowSwapPx && currentIdx > 0) {
+                                                                bankList = list.toMutableList().apply {
+                                                                    val moved = removeAt(currentIdx)
+                                                                    add(currentIdx - 1, moved)
+                                                                }
+                                                                dragBankOffset += rowSwapPx
+                                                                orderChanged = true
                                                             }
-                                                            dragBankOffset -= rowSwapPx
-                                                        } else if (dragBankOffset < -rowSwapPx && currentIdx > 0) {
-                                                            bankList = bankList.toMutableList().apply {
-                                                                val moved = removeAt(currentIdx)
-                                                                add(currentIdx - 1, moved)
-                                                            }
-                                                            dragBankOffset += rowSwapPx
                                                         }
                                                     }
+                                                )
+                                            } finally {
+                                                if (draggingBankId == b.id) {
+                                                    draggingBankId = null
+                                                    dragBankOffset = 0f
                                                 }
-                                            )
+                                            }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -502,6 +567,7 @@ fun PaymentStashModal(
                             value = customProvider,
                             onValueChange = { customProvider = it },
                             label = { Text("Operator Name") },
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -512,6 +578,7 @@ fun PaymentStashModal(
                         label = {
                             Text(if (provider == "Rocket") "Number (12 digits)" else "Number (11 digits)")
                         },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -554,40 +621,79 @@ fun PaymentStashModal(
     }
 
     if (showAddBank) {
-        var pasteText by remember { mutableStateOf("") }
-        var bankName by remember { mutableStateOf(BD_BANKS.first()) }
+        var bankName by remember { mutableStateOf("") }
         var accName by remember { mutableStateOf("") }
         var accNo by remember { mutableStateOf("") }
         var branch by remember { mutableStateOf("") }
         var routing by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddBank = false },
-            title = { Text("Add Bank Account") },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Add Bank Account",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TextButton(
+                        onClick = {
+                            val clipText = clipboard.getText()?.text.orEmpty()
+                            if (clipText.isBlank()) {
+                                onNotify("Clipboard is empty")
+                            } else {
+                                val parsed = parseBankText(clipText)
+                                val hasAny = parsed.bankName.isNotBlank() ||
+                                    parsed.accountName.isNotBlank() ||
+                                    parsed.accountNumber.isNotBlank() ||
+                                    parsed.branch.isNotBlank() ||
+                                    parsed.routingNumber.isNotBlank()
+                                if (!hasAny) {
+                                    onNotify("No bank details recognized in clipboard")
+                                } else {
+                                    if (parsed.bankName.isNotBlank()) bankName = parsed.bankName
+                                    if (parsed.accountName.isNotBlank()) accName = parsed.accountName
+                                    if (parsed.accountNumber.isNotBlank()) accNo = parsed.accountNumber
+                                    if (parsed.branch.isNotBlank()) branch = parsed.branch
+                                    if (parsed.routingNumber.isNotBlank()) routing = parsed.routingNumber
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            SolarIcons.Copy,
+                            contentDescription = null,
+                            tint = ext.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text("Paste", color = ext.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(pasteText, { pasteText = it }, label = { Text("Paste bank text to Auto-Fill") }, maxLines = 2)
-                    TextButton(onClick = {
-                        val parsed = parseBankText(pasteText)
-                        bankName = parsed.bankName
-                        accName = parsed.accountName
-                        accNo = parsed.accountNumber
-                        branch = parsed.branch
-                        routing = parsed.routingNumber
-                    }) { Text("Auto-Fill Details", color = ext.accent) }
-                    OutlinedTextField(bankName, { bankName = it }, label = { Text("Bank Name") }, singleLine = true)
-                    OutlinedTextField(accName, { accName = it }, label = { Text("Account Name") }, singleLine = true)
+                    OutlinedTextField(bankName, { bankName = it }, label = { Text("Bank Name") }, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), singleLine = true)
+                    OutlinedTextField(accName, { accName = it }, label = { Text("Account Name") }, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), singleLine = true)
                     OutlinedTextField(
                         accNo,
                         { accNo = it.filter { ch -> ch.isDigit() || ch == '-' } },
                         label = { Text("Account Number") },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
-                    OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, singleLine = true)
+                    OutlinedTextField(branch, { branch = it }, label = { Text("Branch") }, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), singleLine = true)
                     OutlinedTextField(
                         routing,
                         { routing = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Routing Number") },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
@@ -612,7 +718,13 @@ fun PaymentStashModal(
             onDismissRequest = { showQrLookup = false },
             title = { Text("Lookup Payment Stash") },
             text = {
-                OutlinedTextField(code, { code = it }, label = { Text("Enter QR ID (e.g. CLYDE-XXXXXX)") }, singleLine = true)
+                OutlinedTextField(
+                    code,
+                    { code = it },
+                    label = { Text("Enter QR ID (e.g. CLYDE-XXXXXX)") },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    singleLine = true
+                )
             },
             confirmButton = {
                 TextButton(onClick = { onLookupQrId(code); showQrLookup = false }) { Text("Find", color = ext.accent) }

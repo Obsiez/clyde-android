@@ -203,13 +203,13 @@ class LocalGuestLedger {
         _userSettings.value = _userSettings.value?.copy(displayName = name.trim().take(80))
     }
 
-    fun addCustomer(name: String, phone: String, photoUrl: String, accountType: String, billingDay: Long, linkedSmsSender: String): String {
+    fun addCustomer(name: String, phone: String, photoUrl: String, accountType: String, billingDay: Long, linkedSmsSender: String, smsMode: String = "verify"): String {
         val id = "guest_c_${UUID.randomUUID().toString().take(6)}"
         val now = System.currentTimeMillis()
         _customers.value = _customers.value + Customer(
             id = id, userId = "local_guest", name = name.trim(), phone = phone.trim(),
             photoUrl = photoUrl, accountType = accountType, billingDay = billingDay,
-            linkedSmsSender = linkedSmsSender, sortOrder = now, lastActivityAt = now
+            linkedSmsSender = linkedSmsSender, smsMode = smsMode, sortOrder = now, lastActivityAt = now
         )
         return id
     }
@@ -224,7 +224,8 @@ class LocalGuestLedger {
                 deleted = updates["deleted"] as? Boolean ?: c.deleted,
                 deletedAt = (updates["deletedAt"] as? Number)?.toLong() ?: c.deletedAt,
                 billingDay = (updates["billingDay"] as? Number)?.toLong() ?: c.billingDay,
-                linkedSmsSender = updates["linkedSmsSender"] as? String ?: c.linkedSmsSender
+                linkedSmsSender = updates["linkedSmsSender"] as? String ?: c.linkedSmsSender,
+                smsMode = updates["smsMode"] as? String ?: c.smsMode
             )
         }
     }
@@ -253,12 +254,13 @@ class LocalGuestLedger {
         }
     }
 
-    fun editTransaction(oldTx: LedgerTransaction, newType: String, newAmount: Double, newDesc: String, newTag: String, newDate: String) {
+    fun editTransaction(oldTx: LedgerTransaction, newType: String, newAmount: Double, newDesc: String, newTag: String, newDate: String, newTimestampMs: Long = oldTx.timestampMs) {
         val now = System.currentTimeMillis()
         val snap = mapOf("amount" to oldTx.amount, "type" to oldTx.type, "tag" to oldTx.tag, "description" to oldTx.description, "date" to oldTx.date, "editedAtMs" to now)
         _transactions.value = _transactions.value.map {
             if (it.id != oldTx.id) it else it.copy(
                 type = newType, amount = newAmount, description = newDesc, tag = newTag, date = newDate,
+                timestampMs = newTimestampMs,
                 edited = true, editedAt = now, auditHistory = it.auditHistory + snap
             )
         }

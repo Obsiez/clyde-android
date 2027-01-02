@@ -10,8 +10,8 @@ class DailyReminderReceiver : BroadcastReceiver() {
         val minute = intent.getIntExtra(NotificationHelper.EXTRA_MINUTE, 0)
         NotificationHelper.showNotification(
             context = context,
-            title = "Daily Ledger Check-in",
-            body = "Take a moment to review today's dues, payments, and upcoming reminders in CLYDE."
+            title = "",
+            body = "Take a moment to review today's dues, payments, and upcoming reminders."
         )
         NotificationHelper.scheduleDailyReminder(context, hour, minute)
     }

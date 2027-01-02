@@ -12,8 +12,8 @@ import java.util.concurrent.TimeUnit
 
 object WeatherService {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private fun wmoCondition(code: Int): String = when (code) {
@@ -35,25 +35,27 @@ object WeatherService {
                 val req = Request.Builder().url(url).build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
-                        return@withContext WeatherState(city = city, latitude = lat, longitude = lon, error = "Weather unavailable")
+                        return@withContext WeatherState(city = city, latitude = lat, longitude = lon, loading = false, error = "Weather unavailable")
                     }
                     val body = resp.body?.string().orEmpty()
                     val current = JSONObject(body).getJSONObject("current")
                     val code = current.optInt("weather_code", 0)
+                    val rawTemp = current.optDouble("temperature_2m", Double.NaN)
+                    val rawWind = current.optDouble("wind_speed_10m", 0.0)
                     WeatherState(
-                        tempC = current.optDouble("temperature_2m"),
+                        tempC = if (rawTemp.isNaN()) null else rawTemp,
                         condition = wmoCondition(code),
                         weatherCode = code,
                         city = city,
                         latitude = lat,
                         longitude = lon,
-                        windKmh = current.optDouble("wind_speed_10m", 0.0),
+                        windKmh = if (rawWind.isNaN()) 0.0 else rawWind,
                         humidity = current.optInt("relative_humidity_2m", 0),
                         loading = false
                     )
                 }
             } catch (_: Exception) {
-                WeatherState(city = city, latitude = lat, longitude = lon, error = "Offline — cached location")
+                WeatherState(city = city, latitude = lat, longitude = lon, loading = false, error = "Offline — cached location")
             }
         }
 

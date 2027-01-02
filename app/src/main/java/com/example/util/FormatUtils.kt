@@ -11,13 +11,19 @@ data class CurrencyInfo(val code: String, val symbol: String, val name: String)
 
 val SUPPORTED_CURRENCIES = listOf(
     CurrencyInfo("USD", "$", "US Dollar"),
-    CurrencyInfo("BDT", "৳", "Bangladeshi Taka"),
     CurrencyInfo("EUR", "€", "Euro"),
     CurrencyInfo("GBP", "£", "British Pound"),
-    CurrencyInfo("INR", "₹", "Indian Rupee"),
     CurrencyInfo("JPY", "¥", "Japanese Yen"),
     CurrencyInfo("CAD", "C$", "Canadian Dollar"),
-    CurrencyInfo("AUD", "A$", "Australian Dollar")
+    CurrencyInfo("AUD", "A$", "Australian Dollar"),
+    CurrencyInfo("INR", "₹", "Indian Rupee"),
+    CurrencyInfo("BDT", "৳", "Bangladeshi Taka")
+)
+
+val SUPPORTED_DATE_FORMATS = listOf(
+    "dd-MM-yyyy" to "DD-MM-YYYY",
+    "MM-dd-yyyy" to "MM-DD-YYYY",
+    "yyyy-MM-dd" to "YYYY-MM-DD"
 )
 
 fun currencySymbol(code: String): String =
@@ -83,6 +89,11 @@ fun shiftIsoDate(dateStr: String, deltaDays: Int): String {
     return fmt.format(cal.time)
 }
 
+fun formatDateDisplay(iso: String, pattern: String = "dd-MM-yyyy"): String = try {
+    val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso) ?: return iso
+    SimpleDateFormat(pattern, Locale.US).format(d)
+} catch (_: Exception) { iso }
+
 fun friendlyDate(iso: String): String {
     val today = todayIsoDate()
     val yest = yesterdayIsoDate()
@@ -119,14 +130,25 @@ fun fullMonthLabel(monthKey: String): String = try {
     SimpleDateFormat("MMMM yyyy", Locale.US).format(d)
 } catch (_: Exception) { monthKey }
 
-fun formatTimeMs(ms: Long): String {
+fun formatTimeMs(ms: Long, use24Hour: Boolean = false): String {
     if (ms <= 0L) return ""
-    return SimpleDateFormat("hh:mm a", Locale.US).format(Date(ms))
+    val pattern = if (use24Hour) "HH:mm" else "hh:mm a"
+    return SimpleDateFormat(pattern, Locale.US).format(Date(ms))
 }
 
-fun formatDateTimeMs(ms: Long): String {
+fun formatTimeParts(hour: Int, minute: Int, use24Hour: Boolean = false): String {
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+        set(Calendar.MINUTE, minute.coerceIn(0, 59))
+    }
+    val pattern = if (use24Hour) "HH:mm" else "hh:mm a"
+    return SimpleDateFormat(pattern, Locale.US).format(cal.time)
+}
+
+fun formatDateTimeMs(ms: Long, datePattern: String = "MMM dd", use24Hour: Boolean = false): String {
     if (ms <= 0L) return ""
-    return SimpleDateFormat("MMM dd, hh:mm a", Locale.US).format(Date(ms))
+    val timePat = if (use24Hour) "HH:mm" else "hh:mm a"
+    return SimpleDateFormat("$datePattern, $timePat", Locale.US).format(Date(ms))
 }
 
 fun isValidPhone(phone: String): Boolean =
@@ -163,3 +185,27 @@ fun creditCardCycleRange(billingDay: Int): BillingCycleRange {
         lastBilledEnd = fmt.format(lastBilledEndCal.time)
     )
 }
+
+fun formatCycleDateShort(iso: String): String = try {
+    val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso) ?: return iso
+    SimpleDateFormat("MMM dd", Locale.US).format(d)
+} catch (_: Exception) { iso }
+
+fun formatCycleRangeReadable(startIso: String, endIso: String): String =
+    "${formatCycleDateShort(startIso)} – ${formatCycleDateShort(endIso)}"
+
+fun formatStatementMonthTitle(startIso: String, endIso: String): String = try {
+    val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val start = isoFmt.parse(startIso) ?: return formatCycleRangeReadable(startIso, endIso)
+    val end = isoFmt.parse(endIso) ?: return SimpleDateFormat("MMMM yyyy", Locale.US).format(start)
+    val startMonth = SimpleDateFormat("MMMM", Locale.US).format(start)
+    val endMonth = SimpleDateFormat("MMMM yyyy", Locale.US).format(end)
+    if (startMonth == SimpleDateFormat("MMMM", Locale.US).format(end)) {
+        endMonth
+    } else {
+        "${SimpleDateFormat("MMM", Locale.US).format(start)} – ${SimpleDateFormat("MMM yyyy", Locale.US).format(end)}"
+    }
+} catch (_: Exception) {
+    formatCycleRangeReadable(startIso, endIso)
+}
+
